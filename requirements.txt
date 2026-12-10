@@ -1,0 +1,63 @@
+# ==============================
+# FastAPI & Backend
+# ==============================
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic
+pydantic-settings
+python-dotenv
+httpx
+email-validator
+
+# ==============================
+# Database & Migrations
+# ==============================
+sqlalchemy
+psycopg[binary]
+alembic
+
+# ==============================
+# Authentication & Security
+# ==============================
+passlib[bcrypt]
+python-jose[cryptography]
+cryptography
+
+# ==============================
+# AI Models & Providers
+# ==============================
+openai
+google-genai
+anthropic
+transformers
+torch
+sentence-transformers
+huggingface-hub
+tiktoken
+
+# ==============================
+# AI Agents & Frameworks
+# ==============================
+langchain
+langchain-core
+langchain-openai
+langgraph
+pydantic-ai
+
+# ==============================
+# Email Services
+# ==============================
+fastapi-mail
+aiosmtplib
+
+# ==============================
+# SMS Services
+# ==============================
+twilio
+
+# ==============================
+# Testing
+# ==============================
+pytest
+pytest-asyncio
