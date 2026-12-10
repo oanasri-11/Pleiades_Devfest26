@@ -78,3 +78,8 @@ Don't panic and **do not use `--force` (`git push -f`)**!
 2. Open the conflicted file in VS Code and choose whether to keep **Current Change**, **Incoming Change**, or **Both**.
 3. Test that the app still runs without errors.
 4. Run `git add .` and `git commit -m "fix: resolve merge conflict"` and push!
+
+
+## عبد الرحمان حفظه الله  وقدس الله سره
+
+<img width="1051" height="620" alt="image" src="https://github.com/user-attachments/assets/50ad7ba3-3143-4a01-a8ff-d3e37c3bf9dd" />
