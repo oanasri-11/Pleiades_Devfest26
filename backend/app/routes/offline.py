@@ -214,6 +214,15 @@ def list_rescue_evidence(
     return build_page(items, next_cursor, RescueEvidenceRead)
 
 
+@router.get("/offline/rescue-evidence/{evidence_id}", response_model=RescueEvidenceRead)
+def get_rescue_evidence(evidence_id: uuid.UUID, db: DBSession, auth: CurrentAuth) -> RescueEvidenceRead:
+    ev = offline_crud.get_rescue_evidence(db, evidence_id)
+    sos = offline_crud.get_sos_request(db, ev.sos_request_id)
+    if not _can_access_sos(db, auth, sos):
+        raise NotFoundError("RescueEvidence")
+    return RescueEvidenceRead.model_validate(ev)
+
+
 @router.post("/offline/rescue-evidence/{evidence_id}/review", response_model=RescueEvidenceRead)
 def review_rescue_evidence(
     evidence_id: uuid.UUID,

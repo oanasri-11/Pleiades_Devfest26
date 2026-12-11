@@ -1,113 +1,165 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useApp } from "../state/store.jsx";
-import { OFFERS, REGIONS, DROP_REF } from "../data/fixtures.js";
+import { OFFERS, REGIONS, SAMPLE_PLEDGES, makeDropRef } from "../data/fixtures.js";
+import { savedPledges, savePledge } from "../lib/pledges.js";
 import { href } from "../lib/links.js";
-import { Banner, Btn, Chips, Icon, Skeleton } from "../components/ui.jsx";
+import { Banner, Btn, Chips, Icon } from "../components/ui.jsx";
 
 export function PublicHome() {
-  const { ps } = useApp();
   const [sp, setSp] = useSearchParams();
-  const reg = sp.get("region") || "الكل";
-  if (ps === "loading") return <div className="pubhome"><Skeleton /></div>;
-  let list = OFFERS.filter((o) => reg === "الكل" || o.reg === reg);
-  if (ps === "empty") list = [];
+  const reg = sp.get("region") || "All";
+  const list = OFFERS.filter((o) => reg === "All" || o.reg === reg);
   return (
     <div className="pubhome">
-      {ps === "error" && <Banner tone="err" icon="error">تعذّر تحميل النواقص. حاول مجدداً. آخر تحديث ناجح 14:15.</Banner>}
-      {ps === "offline" && <Banner tone="offline" icon="cloud_off">تعذّر الاتصال. آخر تحديث 14:15. تُعرض آخر بيانات محمّلة.</Banner>}
-      <h1>احتياجات موثّقة تنتظر تبرعك</h1>
-      <p className="lead">تحقّق منها فريق ميداني. الكميات نطاقات تقريبية حمايةً للخصوصية، ولا تظهر بيانات أي أسرة. اختر احتياجاً وتعهّد بكمية، ثم سلّمها إلى نقطة جمع.</p>
+      <h1>Current Supply Needs</h1>
+      <p className="lead">
+        Verified by local relief teams across Algeria. Quantities appear as ranges to protect household privacy. Select any need to pledge supplies to a collection point.
+      </p>
       <div className="chips" style={{ marginTop: 24 }}>
-        <span className="chiplabel" id="reg-l">المنطقة</span>
-        <Chips label="المنطقة" items={REGIONS.map((r) => [r, r])} value={reg} onPick={(r) => setSp(r === "الكل" ? {} : { region: r }, { replace: true })} />
+        <span className="chiplabel" id="reg-l">Region</span>
+        <Chips
+          label="Region"
+          items={REGIONS.map((r) => [r, r])}
+          value={reg}
+          onPick={(r) => setSp(r === "All" ? {} : { region: r }, { replace: true })}
+        />
       </div>
-      <div className="muted num" style={{ marginTop: 8, fontSize: 12 }}>آخر تحديث 14:15 · المعروض {list.length} من {OFFERS.length}</div>
+      <div className="offers-meta">
+        <span className="muted num">Showing {list.length} of {OFFERS.length} verified shortages</span>
+        <Link to={href("P04")} className="meta-link">View regional statistics &amp; charts</Link>
+      </div>
       <div className="offers">
         {list.map((o) => (
           <Link key={o.ref} to={`/offers/${o.ref}`} state={{ from: sp.toString() }} className="offer">
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="item">{o.item}</div>
-              <div className="need">تحتاج من {o.band} {o.unit}</div>
+              <div className="need">Needed: {o.band} {o.unit}</div>
               <div className="where">{o.reg} · {o.pt}</div>
             </div>
-            <Icon name="chevron_left" size="lg" mirror={false} />
+            <Icon name="chevron_right" size="lg" />
           </Link>
         ))}
       </div>
-      {list.length === 0 && ps !== "error" && <p style={{ padding: "32px 0", fontSize: 16 }} className="soft">لا توجد احتياجات موثّقة في هذه المنطقة الآن. شكراً لاهتمامك.</p>}
+      {list.length === 0 && (
+        <p style={{ padding: "32px 0", fontSize: 16 }} className="soft">
+          No verified shortages are currently open in this region. Thank you for your support.
+        </p>
+      )}
     </div>
   );
 }
 
-const TITLES = ["تفاصيل الاحتياج ونقطة الجمع", "كمية التعهد", "تم تسجيل التعهد"];
+const TITLES = ["Shortage & Collection Point Details", "Pledge Quantity", "Pledge Confirmed"];
 
 export function Pledge() {
   const { ref } = useParams();
-  const { ps, advance } = useApp();
-  const nav = useNavigate();
+  const { advance } = useApp();
   const o = OFFERS.find((x) => x.ref === ref) || OFFERS[0];
   const [step, setStep] = useState(0);
-  const [qty, setQty] = useState(60);
+  const [qty, setQty] = useState(Math.min(60, o.cap));
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dropRef, setDropRef] = useState("");
   const set = (v) => { setQty(Math.max(1, Math.min(100000, Number(v) || 1))); setErr(""); };
 
   const confirm = () => {
-    if (ps === "offline") return setErr("تعذّر الاتصال. لم يُسجَّل التعهد.");
-    if (ps === "error") return setErr("تعذّر تسجيل التعهد. حاول مجدداً.");
-    if (qty > o.cap) return setErr(`تغيّرت السعة (409): لا تتّسع نقطة الجمع لهذه الكمية. الحد الحالي ${o.cap}. جرّب كمية أقل أو عرضاً آخر.`);
+    if (qty > o.cap) {
+      return setErr(
+        `Capacity exceeded (409): This collection point can currently accept up to ${o.cap} ${o.unit}. Enter a smaller quantity or select another collection point.`,
+      );
+    }
     setBusy(true);
-    setTimeout(() => { setBusy(false); setStep(2); if (o.ref === "bt-alg") advance(1); }, 350);
+    setTimeout(() => {
+      const code = makeDropRef(o.ref);
+      const createdId = `fx-${o.ref}-${Date.now()}`;
+      savePledge({
+        id: createdId,
+        token: `tok-${createdId}`,
+        drop_off_ref: code,
+        item: o.item,
+        unit: o.unit,
+        reg: o.reg,
+        pt: o.pt,
+        addr: o.addr,
+        hours: o.hours,
+        status: "active",
+        pledged_total: qty,
+        received_total: 0,
+        expires_at: "14 Dec 2026 · 14:20 UTC",
+        at: new Date().toISOString(),
+      });
+      setDropRef(code);
+      setBusy(false);
+      setStep(2);
+      if (o.ref === "bt-alg") advance(1);
+    }, 250);
   };
+
   return (
     <div className="narrow">
-      <div className="stepno">الخطوة {step + 1} من 3</div>
+      <div className="stepno">Step {step + 1} of 3</div>
       <h1 className="title">{TITLES[step]}</h1>
       <div className="ditem">{o.item}</div>
-      <div className="dneed">تحتاج من {o.band} {o.unit} · {o.reg}</div>
+      <div className="dneed">Needed: {o.band} {o.unit} · {o.reg}</div>
 
       {step === 0 && (
         <>
           <div className="dlist">
-            <div className="row"><div className="k">نقطة الجمع</div><div className="big">{o.pt}</div><div>{o.addr}</div></div>
-            <div className="row split"><span className="muted">ساعات الاستلام</span><b className="num">{o.hours}</b></div>
+            <div className="row"><div className="k">Collection point</div><div className="big">{o.pt}</div><div>{o.addr}</div></div>
+            <div className="row split"><span className="muted">Receiving hours</span><b className="num">{o.hours}</b></div>
             <div className="row">{o.ins}</div>
           </div>
-          <div style={{ marginTop: 24 }}><Btn kind="primary" lg block onClick={() => setStep(1)}>تحديد الكمية</Btn></div>
+          <div style={{ marginTop: 24 }}>
+            <Btn kind="primary" lg block onClick={() => setStep(1)}>Select quantity</Btn>
+          </div>
         </>
       )}
       {step === 1 && (
         <>
-          <label className="chiplabel" htmlFor="qty" style={{ display: "block", marginTop: 24 }}>الكمية التي تتعهد بها</label>
+          <label className="chiplabel" htmlFor="qty" style={{ display: "block", marginTop: 24 }}>Quantity you pledge</label>
           <div className="stepper">
-            <button type="button" className="sbtn" aria-label="زيادة" onClick={() => set(qty + 10)}><Icon name="add" size="lg" /></button>
-            <div><input id="qty" inputMode="numeric" value={qty} onChange={(e) => set(e.target.value.replace(/\D/g, ""))} aria-describedby="qty-h" /><div className="unit">{o.unit}</div></div>
-            <button type="button" className="sbtn" aria-label="إنقاص" onClick={() => set(qty - 10)}><Icon name="remove" size="lg" /></button>
+            <button type="button" className="sbtn" aria-label="Decrease" onClick={() => set(qty - 10)}>
+              <Icon name="remove" size="lg" />
+            </button>
+            <div>
+              <input id="qty" inputMode="numeric" value={qty} onChange={(e) => set(e.target.value.replace(/\D/g, ""))} aria-describedby="qty-h" />
+              <div className="unit">{o.unit}</div>
+            </div>
+            <button type="button" className="sbtn" aria-label="Increase" onClick={() => set(qty + 10)}>
+              <Icon name="add" size="lg" />
+            </button>
           </div>
           <div className="dlist" style={{ marginTop: 20 }}>
-            <div className="row split"><span className="muted">التسليم إلى</span><b>{o.pt}</b></div>
-            <div className="row split"><span className="muted">ينتهي التعهد</span><b>بعد 72 ساعة</b></div>
+            <div className="row split"><span className="muted">Deliver to</span><b>{o.pt}</b></div>
+            <div className="row split"><span className="muted">Collection point capacity</span><b className="num">{o.cap} {o.unit}</b></div>
+            <div className="row split"><span className="muted">Pledge expires</span><b>After 72 hours</b></div>
           </div>
           {err && <div className="banner err" role="alert" style={{ marginTop: 12 }}><Icon name="error" /><span>{err}</span></div>}
           <div className="formactions" style={{ marginTop: 20 }}>
-            <Btn lg onClick={() => { setStep(0); setErr(""); }}>رجوع</Btn>
-            <Btn kind="primary" lg onClick={confirm} aria-disabled={busy}>{busy ? "جارٍ التسجيل…" : "تأكيد التعهد"}</Btn>
+            <Btn lg onClick={() => { setStep(0); setErr(""); }}>Back</Btn>
+            <Btn kind="primary" lg onClick={confirm} aria-disabled={busy}>{busy ? "Recording pledge…" : "Confirm pledge"}</Btn>
           </div>
-          <div className="hint" id="qty-h" style={{ marginTop: 8 }}>للتجربة: ارفع الكمية فوق {o.cap} لرؤية رفض السعة (409).</div>
+          <div className="hint" id="qty-h" style={{ marginTop: 8 }}>Quantities exceeding remaining collection point capacity are rejected.</div>
         </>
       )}
       {step === 2 && (
         <>
-          <div className="banner ok" style={{ marginTop: 24 }}><Icon name="check_circle" size="lg" /><span style={{ fontSize: 16 }}>سُجّل تعهدك بـ <span className="num">{qty}</span> {o.unit}. التعهد نيّة، ولا يُحتسب مستلماً إلا بعد أن يسجّل الفريق الاستلام الفعلي.</span></div>
+          <div className="banner ok" style={{ marginTop: 24 }}>
+            <Icon name="check_circle" size="lg" />
+            <span style={{ fontSize: 16 }}>
+              Your pledge of <span className="num">{qty}</span> {o.unit} has been recorded. A pledge is an intention; supplies count toward inventory only after physical intake at the collection point.
+            </span>
+          </div>
           <div className="dlist" style={{ marginTop: 20 }}>
-            <div className="row"><div className="muted">مرجع الإسقاط (يُعرض للموظف في نقطة الجمع)</div><div className="dropref">{DROP_REF}</div></div>
-            <div className="row split"><span className="muted">ينتهي</span><b>14 ديسمبر 2026 · 14:20</b></div>
-            <div className="row">حُفظ رمز إدارة التعهد على هذا الجهاز. لا يظهر في الرابط، ولا تُشاركه مع أحد.</div>
+            <div className="row"><div className="muted">Drop-off reference (present to collection point staff)</div><div className="dropref">{dropRef}</div></div>
+            <div className="row split"><span className="muted">Collection point</span><b>{o.pt}</b></div>
+            <div className="row split"><span className="muted">Expires</span><b>14 Dec 2026 · 14:20 UTC</b></div>
+            <div className="row">Your pledge management token has been saved on this device. Do not share it publicly.</div>
           </div>
           <div className="formactions" style={{ marginTop: 20 }}>
-            <Btn kind="primary" lg to={href("P03")} style={{ flex: "none" }}>عرض حالة التعهد</Btn>
-            <Btn lg to={href("P01")} style={{ flex: "none" }}>العودة إلى النواقص</Btn>
+            <Btn kind="primary" lg to={href("P03")} style={{ flex: "none" }}>View my pledge status</Btn>
+            <Btn lg to={href("P01")} style={{ flex: "none" }}>Back to verified shortages</Btn>
           </div>
         </>
       )}
@@ -116,38 +168,78 @@ export function Pledge() {
 }
 
 const ST = {
-  active: { l: "فعّال", d: "info", rec: 0, out: 60, n: "لم يُستلم شيء بعد. سلّم الكمية قبل انتهاء المهلة." },
-  partial: { l: "مستلم جزئياً", d: "warn", rec: 50, out: 10, n: "استلم الفريق 50 من 60 فعلياً. تنتهي الـ10 المتبقية في 14 ديسمبر ما لم تُسلَّم." },
-  expired: { l: "منتهٍ", d: "mute", rec: 50, out: 0, n: "انتهت المهلة. المستلم محفوظ، وسقطت الـ10 غير المستلمة." },
-  cancelled: { l: "ملغى", d: "mute", rec: 50, out: 0, n: "ألغيتَ المتبقي. المستلم فعلياً يبقى مسجلاً." },
+  active: { l: "Active", d: "info", n: "No items received yet. Deliver before the pledge expires." },
+  partially_received: { l: "Partially received", d: "warn", n: "Part of your pledge was received on-site. Remaining units expire after the deadline unless delivered." },
+  received: { l: "Fully received", d: "ok", n: "Thank you. All pledged items have been logged into stock." },
+  expired: { l: "Expired", d: "mute", n: "The deadline passed. Received units remain recorded; the unreceived remainder expired." },
+  cancelled: { l: "Cancelled", d: "mute", n: "The unreceived remainder was cancelled. Units already received remain recorded." },
 };
 
 export function PledgeStatus() {
-  const { pstat, setPstat, setDlg, ps } = useApp();
-  if (ps === "loading") return <div className="narrow-lg"><Skeleton /></div>;
-  const m = ST[pstat];
+  const { setDlg, tip } = useApp();
+  const [cancelledIds, setCancelledIds] = useState({});
+  const allPledges = [
+    ...savedPledges().filter((x) => x.drop_off_ref && x.pledged_total),
+    ...SAMPLE_PLEDGES.filter((sp) => !savedPledges().some((sv) => sv.drop_off_ref === sp.drop_off_ref)),
+  ];
+  const [idx, setIdx] = useState(0);
+  const current = allPledges[idx] || SAMPLE_PLEDGES[0];
+  const statusKey = cancelledIds[current.id] ? "cancelled" : current.status;
+  const m = ST[statusKey] || ST.active;
+  const out = statusKey === "cancelled" || statusKey === "expired" ? 0 : Math.max(0, current.pledged_total - current.received_total);
+  const pct = current.pledged_total > 0 ? Math.round((current.received_total / current.pledged_total) * 100) : 0;
+  const cancellable = statusKey === "active" || statusKey === "partially_received";
+
   return (
     <div className="narrow-lg">
-      {ps === "offline" && <Banner tone="offline" icon="cloud_off">تعذّر الاتصال. آخر تحديث 14:15. الإلغاء معطّل مؤقتاً.</Banner>}
-      <h1 className="title">حالة تعهدي</h1>
-      <div className="tag">المصدر: رمز الإدارة المحفوظ على هذا الجهاز. لا حساب مطلوب.</div>
-      <div className="chips" style={{ marginTop: 16 }}>
-        <span className="chiplabel">عرض حالة (للتجربة):</span>
-        <Chips small label="حالة التعهد" items={Object.entries(ST).map(([k, v]) => [k, v.l])} value={pstat} onPick={setPstat} />
-      </div>
-      <div className="ditem">بطانيات · <bdi dir="ltr" className="mono" style={{ fontSize: 18 }}>{DROP_REF}</bdi></div>
+      <h1 className="title">My Pledges</h1>
+      <div className="tag">Source: management token stored locally on this device. No account required.</div>
+      {allPledges.length > 1 && (
+        <div className="chips" style={{ marginTop: 16 }}>
+          <span className="chiplabel">Select pledge:</span>
+          <Chips
+            small
+            label="My pledges"
+            items={allPledges.map((p, i) => [String(i), `${p.drop_off_ref} · ${p.reg}`])}
+            value={String(idx)}
+            onPick={(v) => setIdx(+v)}
+          />
+        </div>
+      )}
+      <div className="ditem">{current.item} · <bdi dir="ltr" className="mono" style={{ fontSize: 18 }}>{current.drop_off_ref}</bdi></div>
       <div className="statusline"><span className={`dot lg ${m.d}`} />{m.l}</div>
       <div className="metrics">
-        <div><div className="k">المتعهَّد به</div><div className="v">60</div></div>
-        <div><div className="k">المستلم</div><div className="v">{m.rec}</div></div>
-        <div><div className="k">المتبقي</div><div className="v">{m.out}</div></div>
+        <div><div className="k">Pledged</div><div className="v">{current.pledged_total}</div></div>
+        <div><div className="k">Received</div><div className="v">{current.received_total}</div></div>
+        <div><div className="k">Remaining</div><div className="v">{out}</div></div>
       </div>
-      <div className="bar" role="progressbar" aria-valuenow={Math.round((m.rec / 60) * 100)} aria-valuemin="0" aria-valuemax="100" aria-label="نسبة المستلم"><i style={{ width: `${Math.round((m.rec / 60) * 100)}%` }} /></div>
-      <p className="soft" style={{ marginTop: 16, fontSize: 14 }}>{m.n}</p>
-      <div className="dlist" style={{ marginTop: 12 }}><div className="row">مركز الأمل · باب الزوار · شارع الاستقلال، الجزائر العاصمة · 9:00 – 17:00</div></div>
-      {(pstat === "active" || pstat === "partial") && (
+      <div className="bar" role="progressbar" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100" aria-label="Receipt progress">
+        <i style={{ width: `${pct}%` }} />
+      </div>
+      <p className="soft" style={{ marginTop: 16, fontSize: 14 }}>{m.n} Deadline: {current.expires_at}.</p>
+      <div className="dlist" style={{ marginTop: 12 }}>
+        <div className="row">{current.pt} · {current.addr} · {current.hours}</div>
+      </div>
+      {cancellable && (
         <div style={{ marginTop: 20 }}>
-          <Btn kind="danger" lg disabled={ps === "offline"} onClick={() => setDlg({ t: "إلغاء المتبقي من التعهد؟", b: "يُلغى غير المستلم فقط (10 قطع). ما استُلم فعلاً يبقى مسجلاً.", ok: "إلغاء المتبقي", cancel: "إبقاء التعهد", msg: "أُلغي المتبقي من التعهد", cancelPledge: 1 })}>إلغاء المتبقي</Btn>
+          <Btn
+            kind="danger"
+            lg
+            onClick={() => setDlg({
+              t: "Cancel remaining pledge?",
+              b: `Only unreceived units (${out} ${current.unit}) will be cancelled. Any units already received remain recorded.`,
+              ok: "Cancel remaining units",
+              cancel: "Keep pledge",
+              msg: "Remaining pledge units cancelled",
+              danger: 1,
+              run: async () => {
+                setCancelledIds((prev) => ({ ...prev, [current.id]: true }));
+                tip("Remaining pledge units cancelled");
+              },
+            })}
+          >
+            Cancel remaining pledge
+          </Btn>
         </div>
       )}
     </div>

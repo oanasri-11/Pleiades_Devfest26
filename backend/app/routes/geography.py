@@ -3,12 +3,13 @@
 import uuid
 
 from fastapi import APIRouter, Response, status
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 
 from app.core.authz import (
     ORG_ASSESS_WRITE_ROLES,
     ORG_CASE_READ_ROLES,
     ORG_OPS_WRITE_ROLES,
+    ORG_REPORT_CREATE_ROLES,
     AuthContext,
 )
 from app.core.errors import ForbiddenError, NotFoundError
@@ -18,6 +19,7 @@ from app.crud.base import transaction
 from app.models.enums import (
     IncidentSeverity,
     IncidentStatus,
+    MembershipRole,
     ScopeResourceType,
     VerificationStatus,
 )
@@ -51,6 +53,14 @@ def _incident_list_filter(auth: AuthContext):
     clauses = []
     if org_ids:
         clauses.append(Incident.owner_organization_id.in_(org_ids))
+    for m in auth.memberships:
+        if m.org_role == MembershipRole.REPORTER:
+            clauses.append(
+                and_(
+                    Incident.owner_organization_id == m.organization_id,
+                    Incident.region_id.in_(auth.covered_regions(m.region_id)),
+                )
+            )
     if grant_inc_ids:
         clauses.append(Incident.id.in_(grant_inc_ids))
     if grant_reg_ids:
@@ -182,7 +192,7 @@ def list_incidents(
     severity: IncidentSeverity | None = None,
 ) -> Page[IncidentRead]:
     if not (
-        any(m.org_role in ORG_CASE_READ_ROLES for m in auth.memberships)
+        any(m.org_role in (ORG_CASE_READ_ROLES | ORG_REPORT_CREATE_ROLES) for m in auth.memberships)
         or auth.scope_grants
         or auth.assigned_incident_ids
     ):

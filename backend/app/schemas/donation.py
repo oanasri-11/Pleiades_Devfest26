@@ -58,10 +58,16 @@ class PublicOfferRead(ORMReadSchema):
 
     offer_ref: str = Field(min_length=1, max_length=128)
     region_id: uuid.UUID
+    region_name: str
     item_id: uuid.UUID
+    item_name: str
     canonical_unit: str
     quantity_band: str = Field(min_length=1, max_length=64)
     collection_point_id: uuid.UUID
+    collection_point_name: str
+    public_address: str | None = None
+    operating_hours: str | None = None
+    handling_instructions: str | None = None
     as_of: datetime
 
 
@@ -69,6 +75,7 @@ class PublicStatisticsRead(ORMReadSchema):
     """Coarse per-region aggregate shortage statistics with small-count suppression."""
 
     region_id: uuid.UUID
+    region_name: str
     verified_open: int | None = None
     verified_partial: int | None = None
     verified_fulfilled: int | None = None
