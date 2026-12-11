@@ -51,10 +51,12 @@ class Region(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     children: Mapped[list["Region"]] = relationship(
         back_populates="parent",
         foreign_keys=[parent_id],
+        passive_deletes="all",
     )
     incidents: Mapped[list["Incident"]] = relationship(
         back_populates="region",
         foreign_keys="Incident.region_id",
+        passive_deletes="all",
     )
 
 

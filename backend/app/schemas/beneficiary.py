@@ -26,6 +26,7 @@ class BeneficiaryCreate(StrictInputSchema):
     gender: str | None = Field(default=None, max_length=32)
     household_size: PositiveInt | None = None
     region_id: uuid.UUID | None = None
+    organization_id: uuid.UUID | None = None
     location_description: str | None = Field(default=None, max_length=2000)
     vulnerability_notes: str | None = Field(default=None, max_length=5000)
     qr_reference: str | None = Field(default=None, min_length=1, max_length=64)
@@ -41,6 +42,7 @@ class BeneficiaryUpdate(StrictInputSchema):
     gender: str | None = Field(default=None, max_length=32)
     household_size: PositiveInt | None = None
     region_id: uuid.UUID | None = None
+    organization_id: uuid.UUID | None = None
     location_description: str | None = Field(default=None, max_length=2000)
     vulnerability_notes: str | None = Field(default=None, max_length=5000)
     qr_reference: str | None = Field(default=None, min_length=1, max_length=64)
@@ -58,6 +60,7 @@ class BeneficiarySummaryRead(TimestampedReadSchema):
     gender: str | None = None
     household_size: PositiveInt | None = None
     region_id: uuid.UUID | None = None
+    organization_id: uuid.UUID | None = None
     is_active: bool
     row_version: RowVersionInt
 

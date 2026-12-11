@@ -13,12 +13,23 @@ from app.models.report import Report, ReportIncidentLink
 from app.schemas.report import ReportCreate
 
 
-def create_report(db: Session, payload: ReportCreate) -> Report:
+def create_report(
+    db: Session,
+    payload: ReportCreate,
+    *,
+    submitted_by_user_id: uuid.UUID | None = None,
+    submitted_by_organization_id: uuid.UUID | None = None,
+) -> Report:
     get_or_404(db, Incident, payload.incident_id, "Incident")
     get_or_404(db, Region, payload.region_id, "Region")
     if payload.beneficiary_id is not None:
         get_or_404(db, Beneficiary, payload.beneficiary_id, "Beneficiary")
-    return create_record(db, Report, payload.model_dump())
+    data = payload.model_dump()
+    if submitted_by_user_id is not None:
+        data["submitted_by_user_id"] = submitted_by_user_id
+    if submitted_by_organization_id is not None:
+        data["submitted_by_organization_id"] = submitted_by_organization_id
+    return create_record(db, Report, data)
 
 
 def get_report(db: Session, report_id: uuid.UUID) -> Report:
@@ -34,6 +45,7 @@ def list_reports(
     source_type: ReportSourceType | None = None,
     reported_category: NeedCategory | None = None,
     reported_urgency: NeedPriority | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[Report], str | None]:
@@ -50,6 +62,8 @@ def list_reports(
         stmt = stmt.where(Report.reported_category == reported_category)
     if reported_urgency is not None:
         stmt = stmt.where(Report.reported_urgency == reported_urgency)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, Report.id, cursor=cursor, limit=limit)
 
 

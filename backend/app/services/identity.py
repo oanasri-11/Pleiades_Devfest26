@@ -1,30 +1,56 @@
-"""Transactional service commands for user creation, invitations, and enrollment."""
+"""Transactional service commands for identity, authentication sessions, and enrollment."""
 
-from sqlalchemy import select
+import uuid
+
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.core.errors import BusinessRuleError, ConflictError, DomainError
-from app.core.security import generate_token, hash_password, hash_token
-from app.crud.base import get_or_404, transaction
+from app.core.errors import BusinessRuleError, ConflictError, DomainError, UnauthorizedError
+from app.core.security import (
+    create_access_token,
+    generate_token,
+    hash_password,
+    hash_token,
+    verify_password_constant_time,
+)
+from app.crud.base import check_version, get_or_404, transaction
 from app.database.base import ensure_aware, utc_now
 from app.models.enums import MembershipStatus
 from app.models.geography import Region
-from app.models.identity import EnrollmentInvitation, Role, User, UserRole
+from app.models.identity import EnrollmentInvitation, Role, User, UserRole, UserSession
 from app.models.organization import Membership, Organization
 from app.schemas.identity import (
     EnrollRequest,
     EnrollmentInvitationCreate,
     EnrollmentInvitationCreated,
+    LoginRequest,
+    LoginResponse,
     UserCreate,
+    UserRead,
+    UserUpdate,
 )
 from app.services.audit import record_audit
 
 
-def create_user(db: Session, payload: UserCreate) -> User:
+def create_user(
+    db: Session,
+    payload: UserCreate,
+    *,
+    actor_user_id: uuid.UUID | None = None,
+) -> User:
     """Create a user account with a bcrypt-hashed password."""
+    normalized_email = str(payload.email).strip().lower()
+    existing_user = db.scalars(
+        select(User).where(func.lower(User.email) == normalized_email)
+    ).first()
+    if existing_user is not None:
+        raise ConflictError(
+            code="ACCOUNT_EXISTS",
+            detail="An account with this email already exists",
+        )
     password_hash = hash_password(payload.password)
     user = User(
-        email=str(payload.email),
+        email=normalized_email,
         phone=payload.phone,
         full_name=payload.full_name,
         password_hash=password_hash,
@@ -38,14 +64,127 @@ def create_user(db: Session, payload: UserCreate) -> User:
             change_code="USER_CREATED",
             entity_domain="identity",
             entity_id=user.id,
+            actor_user_id=actor_user_id,
         )
     db.refresh(user)
     return user
 
 
+def update_user(
+    db: Session,
+    user_id: uuid.UUID,
+    payload: UserUpdate,
+    *,
+    actor_user_id: uuid.UUID | None = None,
+) -> User:
+    """Update a user account and revoke active sessions if the user is deactivated."""
+    now = utc_now()
+    with transaction(db):
+        user = db.scalars(select(User).where(User.id == user_id).with_for_update()).first()
+        if user is None:
+            from app.core.errors import NotFoundError
+
+            raise NotFoundError("User")
+        check_version(user, payload.expected_version)
+        data = payload.model_dump(exclude_unset=True, exclude={"expected_version"})
+        for key, value in data.items():
+            if value is None and key in ("full_name", "is_active"):
+                raise BusinessRuleError(
+                    code="NULL_NOT_ALLOWED",
+                    detail=f"Field '{key}' cannot be null",
+                )
+            setattr(user, key, value)
+        if data.get("is_active") is False:
+            db.execute(
+                update(UserSession)
+                .where(UserSession.user_id == user.id, UserSession.revoked_at.is_(None))
+                .values(revoked_at=now)
+            )
+            record_audit(
+                db,
+                action="user.deactivate",
+                change_code="USER_DEACTIVATED",
+                entity_domain="identity",
+                entity_id=user.id,
+                actor_user_id=actor_user_id,
+            )
+    db.refresh(user)
+    return user
+
+
+def login(db: Session, payload: LoginRequest) -> LoginResponse:
+    """Authenticate email/password and establish a revocable UserSession + HS256 JWT."""
+    normalized_email = str(payload.email).strip().lower()
+    user = db.scalars(select(User).where(func.lower(User.email) == normalized_email)).first()
+    password_ok = verify_password_constant_time(
+        payload.password,
+        user.password_hash if user is not None else None,
+    )
+    if user is None or not password_ok or not user.is_active:
+        # Generic error prevents user enumeration or active-status oracle leaks.
+        raise UnauthorizedError(
+            code="INVALID_CREDENTIALS",
+            detail="Invalid email or password",
+        )
+
+    now = utc_now()
+    session_id = uuid.uuid4()
+    raw_token, expires_at = create_access_token(user_id=user.id, session_id=session_id)
+    session_row = UserSession(
+        id=session_id,
+        user_id=user.id,
+        token_digest=hash_token(raw_token),
+        expires_at=expires_at,
+    )
+    with transaction(db):
+        db.add(session_row)
+        user.last_login_at = now
+        db.flush()
+        record_audit(
+            db,
+            action="session.login",
+            change_code="SESSION_ESTABLISHED",
+            entity_domain="identity",
+            entity_id=session_row.id,
+            actor_user_id=user.id,
+        )
+    db.refresh(user)
+    return LoginResponse(
+        access_token=raw_token,
+        expires_at=expires_at,
+        session_id=session_row.id,
+        user=UserRead.model_validate(user),
+    )
+
+
+def logout(db: Session, session: UserSession) -> None:
+    """Invalidate the current authenticated session server-side."""
+    now = utc_now()
+    with transaction(db):
+        locked = db.scalars(
+            select(UserSession).where(UserSession.id == session.id).with_for_update()
+        ).first()
+        if locked is None or locked.revoked_at is not None:
+            raise UnauthorizedError(
+                code="SESSION_REVOKED",
+                detail="Session is no longer active",
+            )
+        locked.revoked_at = now
+        record_audit(
+            db,
+            action="session.logout",
+            change_code="SESSION_REVOKED",
+            entity_domain="identity",
+            entity_id=locked.id,
+            actor_user_id=locked.user_id,
+        )
+
+
 def create_invitation(
     db: Session,
     payload: EnrollmentInvitationCreate,
+    *,
+    created_by_id: uuid.UUID | None = None,
 ) -> EnrollmentInvitationCreated:
     """Create a hashed single-use expiring enrollment invitation and return the raw token once."""
     get_or_404(db, Organization, payload.organization_id, "Organization")
@@ -70,11 +209,12 @@ def create_invitation(
     invitation = EnrollmentInvitation(
         organization_id=payload.organization_id,
         region_id=payload.region_id,
-        email=str(payload.email),
+        email=str(payload.email).strip().lower(),
         approved_global_role=payload.approved_global_role,
         approved_org_role=payload.approved_org_role,
         token_hash=hash_token(raw_token),
         expires_at=ensure_aware(payload.expires_at),
+        created_by_id=created_by_id,
     )
     with transaction(db):
         db.add(invitation)
@@ -86,6 +226,7 @@ def create_invitation(
             entity_domain="identity",
             entity_id=invitation.id,
             organization_id=invitation.organization_id,
+            actor_user_id=created_by_id,
         )
     db.refresh(invitation)
     return EnrollmentInvitationCreated(
@@ -126,7 +267,7 @@ def enroll(db: Session, payload: EnrollRequest) -> User:
             )
 
         existing_user = db.scalars(
-            select(User).where(User.email == invitation.email)
+            select(User).where(func.lower(User.email) == invitation.email.lower())
         ).first()
         if existing_user is not None:
             raise ConflictError(
@@ -160,6 +301,7 @@ def enroll(db: Session, payload: EnrollRequest) -> User:
             org_role=invitation.approved_org_role,
             status=MembershipStatus.ACTIVE,
             joined_at=now,
+            invited_by_id=invitation.created_by_id,
         )
         db.add(membership)
 
@@ -172,7 +314,13 @@ def enroll(db: Session, payload: EnrollRequest) -> User:
                     code="INVALID_ROLE",
                     detail=f"Approved global role '{invitation.approved_global_role}' no longer exists",
                 )
-            db.add(UserRole(user_id=user.id, role_id=role.id))
+            db.add(
+                UserRole(
+                    user_id=user.id,
+                    role_id=role.id,
+                    assigned_by_id=invitation.created_by_id,
+                )
+            )
 
         invitation.consumed_at = now
         invitation.consumed_by_user_id = user.id
@@ -184,6 +332,7 @@ def enroll(db: Session, payload: EnrollRequest) -> User:
             entity_domain="identity",
             entity_id=user.id,
             organization_id=invitation.organization_id,
+            actor_user_id=user.id,
         )
     db.refresh(user)
     return user

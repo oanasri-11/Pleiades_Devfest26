@@ -5,12 +5,14 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.errors import BusinessRuleError
 from app.crud.base import create_record, delete_record, get_or_404, paginate, update_record
 from app.models.enums import (
     AllocationStatus,
     InventoryMovementType,
     ItemCategory,
     LotEligibilityStatus,
+    OrganizationVerificationStatus,
     StockLocationType,
 )
 from app.models.geography import Region
@@ -61,7 +63,12 @@ def delete_item(db: Session, item_id: uuid.UUID) -> None:
 
 
 def create_stock_location(db: Session, payload: StockLocationCreate) -> StockLocation:
-    get_or_404(db, Organization, payload.organization_id, "Organization")
+    org = get_or_404(db, Organization, payload.organization_id, "Organization")
+    if not org.is_active or org.verification_status != OrganizationVerificationStatus.VERIFIED:
+        raise BusinessRuleError(
+            code="ORG_NOT_VERIFIED",
+            detail="Organization must be active and verified",
+        )
     get_or_404(db, Region, payload.region_id, "Region")
     return create_record(db, StockLocation, payload.model_dump())
 
@@ -77,6 +84,7 @@ def list_stock_locations(
     region_id: uuid.UUID | None = None,
     location_type: StockLocationType | None = None,
     is_active: bool | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[StockLocation], str | None]:
@@ -89,6 +97,8 @@ def list_stock_locations(
         stmt = stmt.where(StockLocation.location_type == location_type)
     if is_active is not None:
         stmt = stmt.where(StockLocation.is_active == is_active)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, StockLocation.id, cursor=cursor, limit=limit)
 
 
@@ -110,6 +120,7 @@ def list_lots(
     *,
     item_id: uuid.UUID | None = None,
     eligibility_status: LotEligibilityStatus | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[Lot], str | None]:
@@ -118,6 +129,8 @@ def list_lots(
         stmt = stmt.where(Lot.item_id == item_id)
     if eligibility_status is not None:
         stmt = stmt.where(Lot.eligibility_status == eligibility_status)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, Lot.id, cursor=cursor, limit=limit)
 
 
@@ -132,6 +145,7 @@ def list_lot_balances(
     organization_id: uuid.UUID | None = None,
     item_id: uuid.UUID | None = None,
     available_only: bool = False,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[LotBalance], str | None]:
@@ -144,6 +158,8 @@ def list_lot_balances(
         stmt = stmt.where(LotBalance.organization_id == organization_id)
     if available_only:
         stmt = stmt.where(LotBalance.on_hand > LotBalance.reserved)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, LotBalance.id, cursor=cursor, limit=limit)
 
 
@@ -158,6 +174,7 @@ def list_inventory_movements(
     location_id: uuid.UUID | None = None,
     movement_type: InventoryMovementType | None = None,
     operation_id: uuid.UUID | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[InventoryMovement], str | None]:
@@ -170,6 +187,8 @@ def list_inventory_movements(
         stmt = stmt.where(InventoryMovement.movement_type == movement_type)
     if operation_id is not None:
         stmt = stmt.where(InventoryMovement.operation_id == operation_id)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, InventoryMovement.id, cursor=cursor, limit=limit)
 
 

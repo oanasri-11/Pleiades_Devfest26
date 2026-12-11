@@ -20,7 +20,12 @@ from app.services.audit import record_audit
 from app.services.inventory import _ensure_lot_eligible
 
 
-def create_transfer(db: Session, payload: TransferCreate) -> Transfer:
+def create_transfer(
+    db: Session,
+    payload: TransferCreate,
+    *,
+    proposed_by_id: uuid.UUID | None = None,
+) -> Transfer:
     """Propose a multi-line transfer from a single origin stock location to a destination location."""
     with transaction(db):
         dest_loc = get_or_404(db, StockLocation, payload.destination_location_id, "DestinationLocation")
@@ -78,6 +83,7 @@ def create_transfer(db: Session, payload: TransferCreate) -> Transfer:
             destination_organization_id=dest_loc.organization_id,
             destination_location_id=dest_loc.id,
             status=TransferStatus.PROPOSED,
+            proposed_by_id=proposed_by_id,
             reason=payload.reason,
         )
         db.add(transfer)
@@ -113,6 +119,8 @@ def perform_transfer_action(
     db: Session,
     transfer_id: uuid.UUID,
     payload: TransferActionRequest,
+    *,
+    actor_user_id: uuid.UUID | None = None,
 ) -> Transfer:
     """Execute a lifecycle transition on a Transfer and its TransferLines."""
     now = utc_now()
@@ -152,12 +160,16 @@ def perform_transfer_action(
                 if transfer.origin_accepted_at is not None:
                     raise ConflictError(code="ALREADY_ACCEPTED", detail="Origin already accepted")
                 transfer.origin_accepted_at = now
+                if actor_user_id is not None:
+                    transfer.origin_accepted_by_id = actor_user_id
             else:
                 if transfer.destination_accepted_at is not None:
                     raise ConflictError(
                         code="ALREADY_ACCEPTED", detail="Destination already accepted"
                     )
                 transfer.destination_accepted_at = now
+                if actor_user_id is not None:
+                    transfer.destination_accepted_by_id = actor_user_id
             if (
                 transfer.origin_accepted_at is not None
                 and transfer.destination_accepted_at is not None
@@ -204,6 +216,7 @@ def perform_transfer_action(
                         operation_id=op_id,
                         line_number=idx,
                         transfer_line_id=line.id,
+                        recorded_by_id=actor_user_id,
                         reason=payload.reason or f"Reserve for transfer {transfer.id}",
                         occurred_at=now,
                     )
@@ -251,6 +264,7 @@ def perform_transfer_action(
                         operation_id=op_id,
                         line_number=idx,
                         transfer_line_id=line.id,
+                        recorded_by_id=actor_user_id,
                         reason=payload.reason or f"Dispatch transfer {transfer.id}",
                         occurred_at=now,
                     )
@@ -329,6 +343,7 @@ def perform_transfer_action(
                             operation_id=op_id,
                             line_number=line_num,
                             transfer_line_id=line.id,
+                            recorded_by_id=actor_user_id,
                             reason=payload.reason or f"Receive transfer {transfer.id}",
                             occurred_at=now,
                         )

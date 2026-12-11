@@ -18,6 +18,8 @@ def review_rescue_evidence(
     db: Session,
     evidence_id: uuid.UUID,
     payload: RescueEvidenceReview,
+    *,
+    reviewed_by_id: uuid.UUID | None = None,
 ) -> RescueEvidence:
     """Verify or reject provisionally submitted offline rescue evidence."""
     with transaction(db):
@@ -35,12 +37,15 @@ def review_rescue_evidence(
             )
         evidence.review_status = payload.review_status
         evidence.reviewed_at = utc_now()
+        if reviewed_by_id is not None:
+            evidence.reviewed_by_id = reviewed_by_id
         record_audit(
             db,
             action="rescue_evidence.review",
             change_code=f"RESCUE_EVIDENCE_{payload.review_status.value.upper()}",
             entity_domain="offline",
             entity_id=evidence.id,
+            actor_user_id=reviewed_by_id,
         )
     db.refresh(evidence)
     return evidence
@@ -50,6 +55,8 @@ def decide_conflict(
     db: Session,
     conflict_id: uuid.UUID,
     payload: ConflictDecision,
+    *,
+    resolved_by_id: uuid.UUID | None = None,
 ) -> Conflict:
     """Record an explicit human resolution decision on an open or under-review offline conflict."""
     with transaction(db):
@@ -68,6 +75,8 @@ def decide_conflict(
             )
         conflict.resolution_status = payload.resolution_status
         conflict.resolution_notes = payload.resolution_notes
+        if resolved_by_id is not None:
+            conflict.resolved_by_id = resolved_by_id
         if payload.resolution_status != ConflictResolutionStatus.UNDER_REVIEW:
             conflict.resolved_at = utc_now()
         record_audit(
@@ -77,6 +86,7 @@ def decide_conflict(
             entity_domain="offline",
             entity_id=conflict.id,
             reason=payload.resolution_notes,
+            actor_user_id=resolved_by_id,
         )
     db.refresh(conflict)
     return conflict

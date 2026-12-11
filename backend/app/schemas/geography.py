@@ -3,8 +3,9 @@
 from datetime import datetime
 import uuid
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from app.database.base import ensure_aware
 from app.models.enums import (
     IncidentSeverity,
     IncidentStatus,
@@ -104,6 +105,16 @@ class AssessmentCreate(StrictInputSchema):
     summary: str = Field(min_length=1, max_length=10000)
     latitude: Latitude | None = None
     longitude: Longitude | None = None
+
+    @model_validator(mode="after")
+    def validate_period_range(self) -> "AssessmentCreate":
+        if (
+            self.period_start is not None
+            and self.period_end is not None
+            and ensure_aware(self.period_end) < ensure_aware(self.period_start)
+        ):
+            raise ValueError("period_end must not be earlier than period_start")
+        return self
 
 
 class AssessmentUpdate(StrictInputSchema):

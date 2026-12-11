@@ -63,6 +63,7 @@ class Item(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     lots: Mapped[list["Lot"]] = relationship(
         back_populates="item",
+        passive_deletes="all",
     )
 
 

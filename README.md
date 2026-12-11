@@ -80,4 +80,3 @@ Don't panic and **do not use `--force` (`git push -f`)**!
 4. Run `git add .` and `git commit -m "fix: resolve merge conflict"` and push!
 
 
-

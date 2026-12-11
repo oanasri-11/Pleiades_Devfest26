@@ -55,7 +55,17 @@ def update_region(db: Session, region_id: uuid.UUID, payload: RegionUpdate) -> R
     if data.get("parent_id") is not None:
         if data["parent_id"] == region_id:
             raise BusinessRuleError(code="INVALID_PARENT", detail="Region cannot be its own parent")
-        get_or_404(db, Region, data["parent_id"], "ParentRegion")
+        ancestor = get_or_404(db, Region, data["parent_id"], "ParentRegion")
+        visited: set[uuid.UUID] = {region_id}
+        curr: Region | None = ancestor
+        while curr is not None:
+            if curr.id in visited:
+                raise BusinessRuleError(
+                    code="CYCLIC_REGION_HIERARCHY",
+                    detail="Cannot set a descendant region as parent",
+                )
+            visited.add(curr.id)
+            curr = db.get(Region, curr.parent_id) if curr.parent_id is not None else None
     return update_record(db, region, data)
 
 
@@ -64,13 +74,24 @@ def delete_region(db: Session, region_id: uuid.UUID) -> None:
     delete_record(db, region)
 
 
-def create_incident(db: Session, payload: IncidentCreate) -> Incident:
+def create_incident(
+    db: Session,
+    payload: IncidentCreate,
+    *,
+    owner_user_id: uuid.UUID | None = None,
+    owner_organization_id: uuid.UUID | None = None,
+) -> Incident:
     get_or_404(db, Region, payload.region_id, "Region")
-    if payload.owner_user_id is not None:
-        get_or_404(db, User, payload.owner_user_id, "User")
-    if payload.owner_organization_id is not None:
-        get_or_404(db, Organization, payload.owner_organization_id, "Organization")
-    return create_record(db, Incident, payload.model_dump())
+    data = payload.model_dump()
+    if owner_user_id is not None and data.get("owner_user_id") is None:
+        data["owner_user_id"] = owner_user_id
+    if owner_organization_id is not None:
+        data["owner_organization_id"] = owner_organization_id
+    if data.get("owner_user_id") is not None:
+        get_or_404(db, User, data["owner_user_id"], "User")
+    if data.get("owner_organization_id") is not None:
+        get_or_404(db, Organization, data["owner_organization_id"], "Organization")
+    return create_record(db, Incident, data)
 
 
 def get_incident(db: Session, incident_id: uuid.UUID) -> Incident:
@@ -83,6 +104,7 @@ def list_incidents(
     region_id: uuid.UUID | None = None,
     status: IncidentStatus | None = None,
     severity: IncidentSeverity | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[Incident], str | None]:
@@ -93,6 +115,8 @@ def list_incidents(
         stmt = stmt.where(Incident.status == status)
     if severity is not None:
         stmt = stmt.where(Incident.severity == severity)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, Incident.id, cursor=cursor, limit=limit)
 
 
@@ -106,17 +130,28 @@ def update_incident(db: Session, incident_id: uuid.UUID, payload: IncidentUpdate
     return update_record(db, incident, data, expected_version=payload.expected_version)
 
 
-def create_assessment(db: Session, payload: AssessmentCreate) -> Assessment:
+def create_assessment(
+    db: Session,
+    payload: AssessmentCreate,
+    *,
+    observer_user_id: uuid.UUID | None = None,
+    observer_organization_id: uuid.UUID | None = None,
+) -> Assessment:
     get_or_404(db, Region, payload.region_id, "Region")
-    if payload.incident_id is not None:
-        get_or_404(db, Incident, payload.incident_id, "Incident")
-    if payload.observer_user_id is not None:
-        get_or_404(db, User, payload.observer_user_id, "User")
-    if payload.observer_organization_id is not None:
-        get_or_404(db, Organization, payload.observer_organization_id, "Organization")
-    if payload.observer_device_id is not None:
-        get_or_404(db, DeviceIdentity, payload.observer_device_id, "DeviceIdentity")
-    return create_record(db, Assessment, payload.model_dump())
+    data = payload.model_dump()
+    if observer_user_id is not None and data.get("observer_user_id") is None:
+        data["observer_user_id"] = observer_user_id
+    if observer_organization_id is not None:
+        data["observer_organization_id"] = observer_organization_id
+    if data.get("incident_id") is not None:
+        get_or_404(db, Incident, data["incident_id"], "Incident")
+    if data.get("observer_user_id") is not None:
+        get_or_404(db, User, data["observer_user_id"], "User")
+    if data.get("observer_organization_id") is not None:
+        get_or_404(db, Organization, data["observer_organization_id"], "Organization")
+    if data.get("observer_device_id") is not None:
+        get_or_404(db, DeviceIdentity, data["observer_device_id"], "DeviceIdentity")
+    return create_record(db, Assessment, data)
 
 
 def get_assessment(db: Session, assessment_id: uuid.UUID) -> Assessment:
@@ -129,6 +164,7 @@ def list_assessments(
     incident_id: uuid.UUID | None = None,
     region_id: uuid.UUID | None = None,
     verification_status: VerificationStatus | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[Assessment], str | None]:
@@ -139,6 +175,8 @@ def list_assessments(
         stmt = stmt.where(Assessment.region_id == region_id)
     if verification_status is not None:
         stmt = stmt.where(Assessment.verification_status == verification_status)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, Assessment.id, cursor=cursor, limit=limit)
 
 
@@ -146,12 +184,17 @@ def update_assessment(
     db: Session,
     assessment_id: uuid.UUID,
     payload: AssessmentUpdate,
+    *,
+    verified_by_id: uuid.UUID | None = None,
 ) -> Assessment:
     assessment = get_assessment(db, assessment_id)
     data = payload.model_dump(exclude_unset=True, exclude={"expected_version"})
-    if (
-        data.get("verification_status") in (VerificationStatus.VERIFIED, VerificationStatus.REJECTED)
-        and assessment.verified_at is None
+    if data.get("verification_status") in (
+        VerificationStatus.VERIFIED,
+        VerificationStatus.REJECTED,
     ):
-        data["verified_at"] = utc_now()
+        if assessment.verified_at is None:
+            data["verified_at"] = utc_now()
+        if verified_by_id is not None:
+            data["verified_by_id"] = verified_by_id
     return update_record(db, assessment, data, expected_version=payload.expected_version)

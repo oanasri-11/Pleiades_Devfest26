@@ -43,6 +43,7 @@ def list_organizations(
     organization_type: OrganizationType | None = None,
     verification_status: OrganizationVerificationStatus | None = None,
     is_active: bool | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[Organization], str | None]:
@@ -53,6 +54,8 @@ def list_organizations(
         stmt = stmt.where(Organization.verification_status == verification_status)
     if is_active is not None:
         stmt = stmt.where(Organization.is_active == is_active)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, Organization.id, cursor=cursor, limit=limit)
 
 
@@ -60,24 +63,33 @@ def update_organization(
     db: Session,
     org_id: uuid.UUID,
     payload: OrganizationUpdate,
+    *,
+    verified_by_id: uuid.UUID | None = None,
 ) -> Organization:
     org = get_organization(db, org_id)
     data = payload.model_dump(exclude_unset=True, exclude={"expected_version"})
     if data.get("primary_region_id") is not None:
         get_or_404(db, Region, data["primary_region_id"], "Region")
-    if (
-        data.get("verification_status") == OrganizationVerificationStatus.VERIFIED
-        and org.verified_at is None
-    ):
-        data["verified_at"] = utc_now()
+    if data.get("verification_status") == OrganizationVerificationStatus.VERIFIED:
+        if org.verified_at is None:
+            data["verified_at"] = utc_now()
+        if verified_by_id is not None:
+            data["verified_by_id"] = verified_by_id
     return update_record(db, org, data, expected_version=payload.expected_version)
 
 
-def create_membership(db: Session, payload: MembershipCreate) -> Membership:
+def create_membership(
+    db: Session,
+    payload: MembershipCreate,
+    *,
+    invited_by_id: uuid.UUID | None = None,
+) -> Membership:
     get_or_404(db, User, payload.user_id, "User")
     get_or_404(db, Organization, payload.organization_id, "Organization")
     get_or_404(db, Region, payload.region_id, "Region")
     data = payload.model_dump()
+    if invited_by_id is not None:
+        data["invited_by_id"] = invited_by_id
     if payload.status == MembershipStatus.ACTIVE:
         data["joined_at"] = utc_now()
     return create_record(db, Membership, data)
@@ -95,6 +107,7 @@ def list_memberships(
     region_id: uuid.UUID | None = None,
     org_role: MembershipRole | None = None,
     status: MembershipStatus | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[Membership], str | None]:
@@ -109,6 +122,8 @@ def list_memberships(
         stmt = stmt.where(Membership.org_role == org_role)
     if status is not None:
         stmt = stmt.where(Membership.status == status)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, Membership.id, cursor=cursor, limit=limit)
 
 
@@ -128,9 +143,17 @@ def update_membership(
     return update_record(db, membership, data)
 
 
-def create_scope_grant(db: Session, payload: ScopeGrantCreate) -> ScopeGrant:
+def create_scope_grant(
+    db: Session,
+    payload: ScopeGrantCreate,
+    *,
+    granted_by_id: uuid.UUID | None = None,
+) -> ScopeGrant:
     get_or_404(db, User, payload.subject_user_id, "User")
-    return create_record(db, ScopeGrant, payload.model_dump())
+    data = payload.model_dump()
+    if granted_by_id is not None:
+        data["granted_by_id"] = granted_by_id
+    return create_record(db, ScopeGrant, data)
 
 
 def get_scope_grant(db: Session, grant_id: uuid.UUID) -> ScopeGrant:
@@ -144,6 +167,7 @@ def list_scope_grants(
     resource_type: ScopeResourceType | None = None,
     resource_id: uuid.UUID | None = None,
     active_only: bool = False,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[ScopeGrant], str | None]:
@@ -156,6 +180,8 @@ def list_scope_grants(
         stmt = stmt.where(ScopeGrant.resource_id == resource_id)
     if active_only:
         stmt = stmt.where(ScopeGrant.revoked_at.is_(None))
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, ScopeGrant.id, cursor=cursor, limit=limit)
 
 

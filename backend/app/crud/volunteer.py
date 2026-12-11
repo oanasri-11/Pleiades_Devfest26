@@ -5,6 +5,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.errors import BusinessRuleError
 from app.crud.base import create_record, delete_record, get_or_404, paginate, update_record
 from app.database.base import utc_now
 from app.models.enums import AssignmentStatus, CredentialVerificationStatus
@@ -65,6 +66,7 @@ def list_qualifications(
     user_id: uuid.UUID | None = None,
     skill_id: uuid.UUID | None = None,
     verification_status: CredentialVerificationStatus | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[Qualification], str | None]:
@@ -75,6 +77,8 @@ def list_qualifications(
         stmt = stmt.where(Qualification.skill_id == skill_id)
     if verification_status is not None:
         stmt = stmt.where(Qualification.verification_status == verification_status)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, Qualification.id, cursor=cursor, limit=limit)
 
 
@@ -82,14 +86,29 @@ def update_qualification(
     db: Session,
     qual_id: uuid.UUID,
     payload: QualificationUpdate,
+    *,
+    verified_by_id: uuid.UUID | None = None,
 ) -> Qualification:
     qual = get_qualification(db, qual_id)
     data = payload.model_dump(exclude_unset=True)
     if (
-        data.get("verification_status") == CredentialVerificationStatus.VERIFIED
-        and qual.verified_at is None
+        data.get("valid_until") is not None
+        and qual.valid_from is not None
+        and data["valid_until"] < qual.valid_from
     ):
-        data["verified_at"] = utc_now()
+        raise BusinessRuleError(
+            code="INVALID_VALIDITY_WINDOW",
+            detail="valid_until must not be earlier than valid_from",
+        )
+    if data.get("verification_status") in (
+        CredentialVerificationStatus.VERIFIED,
+        CredentialVerificationStatus.REJECTED,
+        CredentialVerificationStatus.REVOKED,
+    ):
+        if qual.verified_at is None:
+            data["verified_at"] = utc_now()
+        if verified_by_id is not None:
+            data["verified_by_id"] = verified_by_id
     return update_record(db, qual, data)
 
 
@@ -107,6 +126,7 @@ def list_assignments(
     mission_id: uuid.UUID | None = None,
     user_id: uuid.UUID | None = None,
     status: AssignmentStatus | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[Assignment], str | None]:
@@ -117,4 +137,6 @@ def list_assignments(
         stmt = stmt.where(Assignment.user_id == user_id)
     if status is not None:
         stmt = stmt.where(Assignment.status == status)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, Assignment.id, cursor=cursor, limit=limit)

@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Any
 import uuid
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.models.enums import (
     AssignmentStatus,
@@ -50,6 +50,16 @@ class QualificationCreate(StrictInputSchema):
     valid_from: date | None = None
     valid_until: date | None = None
 
+    @model_validator(mode="after")
+    def validate_validity_dates(self) -> "QualificationCreate":
+        if (
+            self.valid_from is not None
+            and self.valid_until is not None
+            and self.valid_until < self.valid_from
+        ):
+            raise ValueError("valid_until must not be earlier than valid_from")
+        return self
+
 
 class QualificationUpdate(StrictInputSchema):
     valid_until: date | None = None
@@ -66,6 +76,16 @@ class QualificationRead(TimestampedReadSchema):
     issued_at: date | None = None
     valid_from: date | None = None
     valid_until: date | None = None
+
+    @model_validator(mode="after")
+    def validate_validity_dates(self) -> "QualificationCreate":
+        if (
+            self.valid_from is not None
+            and self.valid_until is not None
+            and self.valid_until < self.valid_from
+        ):
+            raise ValueError("valid_until must not be earlier than valid_from")
+        return self
     verification_status: CredentialVerificationStatus
     verified_by_id: uuid.UUID | None = None
     verified_at: datetime | None = None

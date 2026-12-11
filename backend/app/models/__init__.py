@@ -6,7 +6,7 @@ from app.models.delivery import Delivery, DeliveryLine, Feedback
 from app.models.device import DeviceCredential, DeviceIdentity
 from app.models.donation import CollectionPoint, Pledge, PledgeGroup, Receipt
 from app.models.geography import Assessment, Incident, Region
-from app.models.identity import EnrollmentInvitation, Role, User, UserRole
+from app.models.identity import EnrollmentInvitation, Role, User, UserRole, UserSession
 from app.models.inventory import (
     Allocation,
     InventoryMovement,
@@ -84,4 +84,5 @@ __all__ = [
     "TransferLine",
     "User",
     "UserRole",
+    "UserSession",
 ]

@@ -33,6 +33,7 @@ def list_sos_requests(
     incident_id: uuid.UUID | None = None,
     region_id: uuid.UUID | None = None,
     lifecycle_status: SOSLifecycleStatus | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[SOSRequest], str | None]:
@@ -43,6 +44,8 @@ def list_sos_requests(
         stmt = stmt.where(SOSRequest.region_id == region_id)
     if lifecycle_status is not None:
         stmt = stmt.where(SOSRequest.lifecycle_status == lifecycle_status)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, SOSRequest.id, cursor=cursor, limit=limit)
 
 
@@ -86,12 +89,15 @@ def list_sync_batches(
     db: Session,
     *,
     gateway_device_id: uuid.UUID | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[SyncBatch], str | None]:
     stmt = select(SyncBatch).options(selectinload(SyncBatch.items))
     if gateway_device_id is not None:
         stmt = stmt.where(SyncBatch.gateway_device_id == gateway_device_id)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, SyncBatch.id, cursor=cursor, limit=limit)
 
 
@@ -104,6 +110,7 @@ def list_rescue_evidence(
     *,
     sos_request_id: uuid.UUID | None = None,
     review_status: VerificationStatus | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[RescueEvidence], str | None]:
@@ -112,6 +119,8 @@ def list_rescue_evidence(
         stmt = stmt.where(RescueEvidence.sos_request_id == sos_request_id)
     if review_status is not None:
         stmt = stmt.where(RescueEvidence.review_status == review_status)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, RescueEvidence.id, cursor=cursor, limit=limit)
 
 
@@ -125,6 +134,7 @@ def list_conflicts(
     sos_request_id: uuid.UUID | None = None,
     conflict_type: ConflictType | None = None,
     resolution_status: ConflictResolutionStatus | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[Conflict], str | None]:
@@ -135,4 +145,6 @@ def list_conflicts(
         stmt = stmt.where(Conflict.conflict_type == conflict_type)
     if resolution_status is not None:
         stmt = stmt.where(Conflict.resolution_status == resolution_status)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, Conflict.id, cursor=cursor, limit=limit)

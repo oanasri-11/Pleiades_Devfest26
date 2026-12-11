@@ -41,6 +41,7 @@ def list_missions(
     region_id: uuid.UUID | None = None,
     mission_type: MissionType | None = None,
     status: MissionStatus | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[Mission], str | None]:
@@ -55,6 +56,8 @@ def list_missions(
         stmt = stmt.where(Mission.mission_type == mission_type)
     if status is not None:
         stmt = stmt.where(Mission.status == status)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, Mission.id, cursor=cursor, limit=limit)
 
 

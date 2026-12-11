@@ -32,6 +32,7 @@ from app.schemas.mission import (
     ServiceOutcomeReview,
 )
 from app.services.audit import record_audit
+from app.services.needs import recompute_reconciliation_hold
 
 
 def _release_unreleased_allocations(
@@ -79,6 +80,7 @@ def _release_unreleased_allocations(
         alloc.row_version += 1
         if alloc.dispatched_quantity == 0:
             alloc.status = AllocationStatus.RELEASED
+        recompute_reconciliation_hold(db, need)
         db.add(
             InventoryMovement(
                 lot_id=bal.lot_id,
@@ -275,6 +277,7 @@ def mission_candidates(db: Session, mission_id: uuid.UUID) -> list[MissionCandid
         )
         .where(
             Qualification.verification_status == CredentialVerificationStatus.VERIFIED,
+            (Qualification.valid_from.is_(None) | (Qualification.valid_from <= today)),
             (Qualification.valid_until.is_(None) | (Qualification.valid_until >= today)),
         )
         .group_by(Qualification.user_id)
@@ -312,10 +315,12 @@ def create_service_outcome(
     db: Session,
     incident_id: uuid.UUID,
     payload: ServiceOutcomeCreate,
+    *,
+    confirmed_by_id: uuid.UUID | None = None,
 ) -> ServiceOutcome:
     """Create a service/rescue outcome linked to an Incident."""
-    get_or_404(db, Incident, incident_id, "Incident")
-    org_id: uuid.UUID | None = None
+    inc = get_or_404(db, Incident, incident_id, "Incident")
+    org_id: uuid.UUID | None = inc.owner_organization_id
     if payload.mission_id is not None:
         mission = get_or_404(db, Mission, payload.mission_id, "Mission")
         if mission.incident_id != incident_id:
@@ -329,6 +334,7 @@ def create_service_outcome(
 
     outcome = ServiceOutcome(
         incident_id=incident_id,
+        confirmed_by_id=confirmed_by_id,
         **payload.model_dump(),
     )
     with transaction(db):
@@ -342,6 +348,7 @@ def create_service_outcome(
             entity_id=outcome.id,
             reason=payload.reason,
             organization_id=org_id,
+            actor_user_id=confirmed_by_id,
         )
     db.refresh(outcome)
     return outcome
@@ -351,6 +358,8 @@ def review_service_outcome(
     db: Session,
     outcome_id: uuid.UUID,
     payload: ServiceOutcomeReview,
+    *,
+    reviewer_id: uuid.UUID | None = None,
 ) -> ServiceOutcome:
     """Verify or reject a ServiceOutcome currently in 'reported' status."""
     with transaction(db):
@@ -367,6 +376,8 @@ def review_service_outcome(
         outcome.review_status = payload.review_status
         if payload.reason is not None:
             outcome.reason = payload.reason
+        if reviewer_id is not None:
+            outcome.confirmed_by_id = reviewer_id
         outcome.confirmed_at = utc_now()
         record_audit(
             db,
@@ -375,6 +386,7 @@ def review_service_outcome(
             entity_domain="mission",
             entity_id=outcome.id,
             reason=payload.reason,
+            actor_user_id=reviewer_id,
         )
     db.refresh(outcome)
     return outcome

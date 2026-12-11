@@ -3,8 +3,9 @@
 from datetime import datetime
 import uuid
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from app.database.base import ensure_aware
 from app.models.enums import DeviceRole, KeyPurpose
 from app.schemas.common import (
     Base64UrlBytes,
@@ -58,6 +59,12 @@ class DeviceCredentialCreate(StrictInputSchema):
     directory_version: int = Field(default=1, ge=1)
     valid_from: datetime
     valid_until: datetime
+
+    @model_validator(mode="after")
+    def validate_validity_window(self) -> "DeviceCredentialCreate":
+        if ensure_aware(self.valid_until) <= ensure_aware(self.valid_from):
+            raise ValueError("valid_until must be after valid_from")
+        return self
 
 
 class DeviceCredentialRevoke(StrictInputSchema):
