@@ -1,0 +1,53 @@
+/* Brand tokens, taken from the GAITH brand sheet (Deep Forest Green, Sage, Amber, Terracotta, Ivory, Dark Slate)
+   and the approved web design. Status colors always ship with text or an icon. */
+:root {
+  --forest: #1a4338;
+  --forest-deep: #112e26;
+  --forest-line: #2a6152;
+  --sage: #3fa383;
+  --amber: #e59b3c;
+  --coral: #d86b4d;
+  --slate: #132a24;
+
+  --bg: #efece1;
+  --surface: #f8f6ee;
+  --surface-raised: #fcfbf7;
+  --surface-sunken: #e6e2d3;
+  --skeleton: #e0dccb;
+  --line: #d2cdba;
+  --line-soft: #e0dccb;
+  --line-input: #7b8c84;
+
+  --ink: #132a24;
+  --ink-2: #3e5750;
+  --ink-3: #566b64;
+  --mute: #8a958f;
+  --on-forest: #f8f6ee;
+  --on-forest-2: #c3d3cb;
+
+  --link: #25705a;
+  --ok: #25705a;
+  --ok-bg: #d9eee5;
+  --warn: #8a5200;
+  --warn-bg: #faebd2;
+  --err: #b3402a;
+  --err-ink: #9e2f22;
+  --err-bg: #fbe9e4;
+  --info: #2c6477;
+  --info-bg: #dcebf0;
+
+  --font: "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-num: "IBM Plex Sans", "IBM Plex Sans Arabic", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --target: 44px;
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--forest);
+  --shadow-pop: 0 8px 24px #132a2429;
+  --shadow-toast: 0 1px 3px #132a2426;
+
+  --pad-x: 40px;
+  --pad-y: 32px;
+}

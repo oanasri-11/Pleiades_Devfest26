@@ -1,0 +1,57 @@
+// Authenticated API client for the GAITH FastAPI backend (/api/v1).
+// The backend uses Authorization: Bearer <JWT> only (no cookies). The token lives in sessionStorage so it ends with the tab
+// and is never put in a URL. Errors follow the backend format {code, retryable, detail}.
+export const BASE = "/api/v1";
+export const LIVE = import.meta.env.VITE_USE_API === "1";
+const KEY = "gaith.session";
+
+export class ApiError extends Error {
+  constructor(status, code, detail, retryable = false) {
+    super(typeof detail === "string" ? detail : code || "request failed");
+    this.status = status; this.code = code; this.detail = detail; this.retryable = retryable;
+  }
+}
+
+const read = () => { try { return JSON.parse(sessionStorage.getItem(KEY)); } catch { return null; } };
+let session = read();
+const subs = new Set();
+const emit = () => subs.forEach((f) => f(session));
+
+const expSubs = new Set();
+export const onExpired = (f) => { expSubs.add(f); return () => expSubs.delete(f); };
+export const getSession = () => session;
+export const subscribe = (f) => { subs.add(f); return () => subs.delete(f); };
+export function setSession(s) { session = s; try { s ? sessionStorage.setItem(KEY, JSON.stringify(s)) : sessionStorage.removeItem(KEY); } catch { /* storage unavailable */ } emit(); }
+
+const qs = (q) => {
+  const p = new URLSearchParams();
+  Object.entries(q || {}).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== "") p.set(k, v); });
+  const s = p.toString();
+  return s ? `?${s}` : "";
+};
+
+// auth: true sends the bearer token and ends the local session on 401. auth: false is for public endpoints.
+export async function api(path, { method = "GET", body, query, auth = true } = {}) {
+  const headers = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (method !== "GET" && method !== "DELETE") headers["Idempotency-Key"] = crypto.randomUUID();
+  if (auth && session?.token) headers.Authorization = `Bearer ${session.token}`;
+  let res;
+  try {
+    res = await fetch(BASE + path + qs(query), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+  } catch {
+    throw new ApiError(0, "NETWORK", "تعذّر الاتصال بالخادم", true);
+  }
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    if (res.status === 401 && auth && session) { setSession(null); expSubs.forEach((f) => f()); }
+    // FastAPI validation errors arrive as {detail: [...]}, domain errors as {code, retryable, detail}.
+    const detail = Array.isArray(data?.detail) ? data.detail.map((d) => d.msg).join("، ") : data?.detail;
+    throw new ApiError(res.status, data?.code || (res.status === 422 ? "VALIDATION" : "ERROR"), detail, !!data?.retryable);
+  }
+  return data;
+}
+
+// Walks a keyset-paginated list ({items, next_cursor}) one page at a time.
+export const page = (path, { cursor, limit = 25, ...query } = {}) => api(path, { query: { ...query, cursor, limit } });
