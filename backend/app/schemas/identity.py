@@ -19,7 +19,7 @@ class UserCreate(StrictInputSchema):
     email: EmailStr
     phone: PhoneStr | None = None
     full_name: str = Field(min_length=1, max_length=200)
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=8, max_length=72)
 
 
 class UserUpdate(StrictInputSchema):
@@ -57,9 +57,7 @@ class RoleRead(TimestampedReadSchema):
 
 
 class UserRoleCreate(StrictInputSchema):
-    user_id: uuid.UUID
     role_id: uuid.UUID
-    assigned_by_id: uuid.UUID | None = None
 
 
 class UserRoleRead(ORMReadSchema):
@@ -89,3 +87,18 @@ class EnrollmentInvitationRead(ORMReadSchema):
     expires_at: datetime
     consumed_at: datetime | None = None
     created_at: datetime
+
+
+class EnrollmentInvitationCreated(EnrollmentInvitationRead):
+    """Returned once upon invitation creation with the plaintext single-use token."""
+
+    token: str
+
+
+class EnrollRequest(StrictInputSchema):
+    """Single-use invitation enrollment request matching POST /session/enroll."""
+
+    token: str = Field(min_length=1, max_length=256)
+    password: str = Field(min_length=8, max_length=72)
+    full_name: str = Field(min_length=1, max_length=200)
+    phone: PhoneStr | None = None

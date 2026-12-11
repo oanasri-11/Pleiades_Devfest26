@@ -3,7 +3,7 @@
 from datetime import datetime
 import uuid
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from app.models.enums import (
     NeedCategory,
@@ -46,6 +46,13 @@ class ReportReview(StrictInputSchema):
     verification_status: VerificationStatus
     review_reason: str | None = Field(default=None, max_length=2000)
 
+    @field_validator("verification_status")
+    @classmethod
+    def validate_terminal_decision(cls, value: VerificationStatus) -> VerificationStatus:
+        if value not in (VerificationStatus.VERIFIED, VerificationStatus.REJECTED):
+            raise ValueError("verification_status must be 'verified' or 'rejected'")
+        return value
+
 
 class ReportOperationalRead(TimestampedReadSchema):
     """Operational report view without restricted site coordinates or personal notes."""
@@ -83,7 +90,6 @@ class ReportRestrictedRead(ReportOperationalRead):
 
 
 class ReportIncidentLinkCreate(StrictInputSchema):
-    report_id: uuid.UUID
     new_incident_id: uuid.UUID
     reason: str | None = Field(default=None, max_length=2000)
 

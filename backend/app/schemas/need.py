@@ -35,6 +35,7 @@ class NeedCreate(StrictInputSchema):
     owner_user_id: uuid.UUID | None = None
     owner_organization_id: uuid.UUID | None = None
     required_quantity: NonNegativeInt | None = None
+    observed_at: datetime | None = None
 
     @model_validator(mode="after")
     def validate_subject_and_target(self) -> "NeedCreate":
@@ -48,16 +49,6 @@ class NeedCreate(StrictInputSchema):
         if self.item_id is None and self.service_scope is None:
             raise ValueError("Either item_id or service_scope must be provided")
         return self
-
-
-class NeedUpdate(StrictInputSchema):
-    expected_version: RowVersionInt
-    priority: NeedPriority | None = None
-    verification_status: NeedVerificationStatus | None = None
-    fulfillment_status: NeedFulfillmentStatus | None = None
-    required_quantity: NonNegativeInt | None = None
-    reconciliation_hold: bool | None = None
-    override_reason: str | None = Field(default=None, max_length=2000)
 
 
 class NeedRead(TimestampedReadSchema):
@@ -83,14 +74,14 @@ class NeedRead(TimestampedReadSchema):
     pledged_quantity: NonNegativeInt
     verified_by_id: uuid.UUID | None = None
     verified_at: datetime | None = None
+    observed_at: datetime | None = None
     override_reason: str | None = None
     row_version: RowVersionInt
 
 
 class NeedRevisionCreate(StrictInputSchema):
-    need_id: uuid.UUID
     expected_version: RowVersionInt
-    target_quantity: NonNegativeInt | None = None
+    target_quantity: NonNegativeInt | None
     priority: NeedPriority
     verification_status: NeedVerificationStatus
     rationale: str = Field(min_length=1, max_length=5000)

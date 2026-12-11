@@ -1,8 +1,8 @@
-"""Central export of all GAITH / WASL ORM models for Alembic metadata registration."""
+"""Central export of all GAITH ORM models for Alembic metadata registration."""
 
 from app.models.audit import AuditEvent, IdempotencyRecord
-from app.models.beneficiary import Beneficiary
-from app.models.delivery import Delivery, DeliveryLine
+from app.models.beneficiary import Beneficiary, IdentityLink
+from app.models.delivery import Delivery, DeliveryLine, Feedback
 from app.models.device import DeviceCredential, DeviceIdentity
 from app.models.donation import CollectionPoint, Pledge, PledgeGroup, Receipt
 from app.models.geography import Assessment, Incident, Region
@@ -30,6 +30,7 @@ from app.models.offline import (
 )
 from app.models.organization import Membership, Organization, ScopeGrant
 from app.models.report import Report, ReportIncidentLink
+from app.models.transfer import Transfer, TransferLine
 from app.models.volunteer import Assignment, Availability, Qualification, Skill
 
 __all__ = [
@@ -47,7 +48,9 @@ __all__ = [
     "DeviceIdentity",
     "EnrollmentInvitation",
     "EventRecipient",
+    "Feedback",
     "IdempotencyRecord",
+    "IdentityLink",
     "Incident",
     "InventoryMovement",
     "Item",
@@ -77,6 +80,8 @@ __all__ = [
     "StockLocation",
     "SyncBatch",
     "SyncBatchItem",
+    "Transfer",
+    "TransferLine",
     "User",
     "UserRole",
 ]

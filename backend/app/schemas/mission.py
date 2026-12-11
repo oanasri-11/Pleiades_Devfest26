@@ -1,12 +1,23 @@
 """Mission and service outcome Pydantic v2 schemas."""
 
 from datetime import datetime
+from typing import Literal
 import uuid
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
-from app.models.enums import MissionStatus, MissionType, VerificationStatus
-from app.schemas.common import RowVersionInt, StrictInputSchema, TimestampedReadSchema
+from app.models.enums import (
+    MissionStatus,
+    MissionType,
+    VerificationStatus,
+    VolunteerAvailabilityStatus,
+)
+from app.schemas.common import (
+    ORMReadSchema,
+    RowVersionInt,
+    StrictInputSchema,
+    TimestampedReadSchema,
+)
 
 
 class MissionCreate(StrictInputSchema):
@@ -34,6 +45,20 @@ class MissionUpdate(StrictInputSchema):
     description: str | None = Field(default=None, max_length=10000)
 
 
+class MissionActionRequest(StrictInputSchema):
+    action: Literal["start", "complete", "fail", "cancel"]
+    expected_version: RowVersionInt
+    reason: str | None = Field(default=None, max_length=2000)
+
+
+class MissionCandidateRead(ORMReadSchema):
+    user_id: uuid.UUID
+    availability_status: VolunteerAvailabilityStatus
+    approx_region_id: uuid.UUID | None = None
+    refreshed_at: datetime
+    verified_qualification_count: int
+
+
 class MissionRead(TimestampedReadSchema):
     id: uuid.UUID
     incident_id: uuid.UUID
@@ -53,7 +78,6 @@ class MissionRead(TimestampedReadSchema):
 
 
 class ServiceOutcomeCreate(StrictInputSchema):
-    incident_id: uuid.UUID
     mission_id: uuid.UUID | None = None
     sos_request_id: uuid.UUID | None = None
     evidence_type: str = Field(min_length=1, max_length=64)
@@ -64,6 +88,13 @@ class ServiceOutcomeCreate(StrictInputSchema):
 class ServiceOutcomeReview(StrictInputSchema):
     review_status: VerificationStatus
     reason: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("review_status")
+    @classmethod
+    def validate_terminal_decision(cls, value: VerificationStatus) -> VerificationStatus:
+        if value not in (VerificationStatus.VERIFIED, VerificationStatus.REJECTED):
+            raise ValueError("review_status must be 'verified' or 'rejected'")
+        return value
 
 
 class ServiceOutcomeRead(TimestampedReadSchema):

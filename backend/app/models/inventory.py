@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from app.models.mission import Mission
     from app.models.need import Need
     from app.models.organization import Organization
+    from app.models.transfer import TransferLine
 
 
 class Item(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -222,16 +223,24 @@ class LotBalance(UUIDPrimaryKeyMixin, Base):
 
 
 class InventoryMovement(UUIDPrimaryKeyMixin, Base):
-    """Append-only custody ledger recording every stock movement and operation ID."""
+    """Append-only custody ledger recording every stock movement and operation ID.
+
+    Sign convention:
+      - `quantity` is the signed delta on the location balance field affected:
+        `on_hand` for receipt, adjustment, issue, transfer_out, transfer_in, and return;
+        `reserved` for reserve (+) and release (-).
+      - For off-balance custody movements (`confirm_delivery`, `loss`), `quantity` is
+        positive and `source_custody`/`destination_custody` record the custody transition.
+    """
 
     __tablename__ = "inventory_movements"
     __table_args__ = (
         UniqueConstraint(
             "operation_id",
-            "lot_id",
-            "movement_type",
-            name="uq_inventory_movement_op_lot_type",
+            "line_number",
+            name="uq_inventory_movement_op_line",
         ),
+        CheckConstraint("line_number >= 1", name="inventory_movement_line_num_positive"),
         CheckConstraint("quantity != 0", name="inventory_movement_non_zero_qty"),
     )
 
@@ -256,19 +265,29 @@ class InventoryMovement(UUIDPrimaryKeyMixin, Base):
     source_custody: Mapped[str | None] = mapped_column(String(64), nullable=True)
     destination_custody: Mapped[str | None] = mapped_column(String(64), nullable=True)
     operation_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), index=True, nullable=False)
+    line_number: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     receipt_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("receipts.id", ondelete="RESTRICT"),
+        index=True,
         nullable=True,
     )
     allocation_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("allocations.id", ondelete="RESTRICT"),
+        index=True,
         nullable=True,
     )
     delivery_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("deliveries.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=True,
+    )
+    transfer_line_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("transfer_lines.id", ondelete="RESTRICT"),
+        index=True,
         nullable=True,
     )
     recorded_by_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -304,6 +323,9 @@ class InventoryMovement(UUIDPrimaryKeyMixin, Base):
     )
     delivery: Mapped["Delivery | None"] = relationship(
         foreign_keys=[delivery_id],
+    )
+    transfer_line: Mapped["TransferLine | None"] = relationship(
+        foreign_keys=[transfer_line_id],
     )
     recorded_by: Mapped["User | None"] = relationship(
         foreign_keys=[recorded_by_id],

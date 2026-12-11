@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///./gaith.db"
     SQL_ECHO: bool = False
 
+    API_V1_PREFIX: str = "/api/v1"
+    DEFAULT_PAGE_SIZE: int = 50
+    MAX_PAGE_SIZE: int = 100
+    PLEDGE_EXPIRY_HOURS: int = 72
+    PUBLIC_MIN_BUCKET_UNITS: int = 10
+    PUBLIC_MIN_COUNT: int = 5
+
     model_config = SettingsConfigDict(
         env_file=(str(BACKEND_DIR / ".env"), ".env"),
         env_file_encoding="utf-8",

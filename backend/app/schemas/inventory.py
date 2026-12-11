@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 
 from app.models.enums import (
     AllocationStatus,
+    CustodyDisposition,
     InventoryMovementType,
     ItemCategory,
     ItemCondition,
@@ -84,17 +85,6 @@ class StockLocationRead(TimestampedReadSchema):
     is_active: bool
 
 
-class LotCreate(StrictInputSchema):
-    item_id: uuid.UUID
-    batch_code: str = Field(min_length=1, max_length=100)
-    source_receipt_id: uuid.UUID | None = None
-    expiry_date: date | None = None
-    condition: ItemCondition = ItemCondition.GOOD
-    eligibility_status: LotEligibilityStatus = LotEligibilityStatus.ELIGIBLE
-    received_at: datetime | None = None
-    notes: str | None = Field(default=None, max_length=2000)
-
-
 class LotUpdate(StrictInputSchema):
     expiry_date: date | None = None
     condition: ItemCondition | None = None
@@ -125,24 +115,15 @@ class LotBalanceRead(ORMReadSchema):
     updated_at: datetime
 
 
-class InventoryMovementCreate(StrictInputSchema):
-    lot_id: uuid.UUID
-    location_id: uuid.UUID
-    movement_type: InventoryMovementType
-    quantity: int
-    source_custody: str | None = Field(default=None, max_length=64)
-    destination_custody: str | None = Field(default=None, max_length=64)
-    operation_id: uuid.UUID
-    receipt_id: uuid.UUID | None = None
-    allocation_id: uuid.UUID | None = None
-    delivery_id: uuid.UUID | None = None
+class StockAdjustmentCreate(StrictInputSchema):
+    lot_balance_id: uuid.UUID
+    quantity_delta: int
     reason: str = Field(min_length=1, max_length=2000)
-    occurred_at: datetime | None = None
 
     @model_validator(mode="after")
-    def validate_non_zero_quantity(self) -> "InventoryMovementCreate":
-        if self.quantity == 0:
-            raise ValueError("quantity must be non-zero")
+    def validate_non_zero_delta(self) -> "StockAdjustmentCreate":
+        if self.quantity_delta == 0:
+            raise ValueError("quantity_delta must be non-zero")
         return self
 
 
@@ -155,9 +136,11 @@ class InventoryMovementRead(ORMReadSchema):
     source_custody: str | None = None
     destination_custody: str | None = None
     operation_id: uuid.UUID
+    line_number: int
     receipt_id: uuid.UUID | None = None
     allocation_id: uuid.UUID | None = None
     delivery_id: uuid.UUID | None = None
+    transfer_line_id: uuid.UUID | None = None
     recorded_by_id: uuid.UUID | None = None
     reason: str
     occurred_at: datetime
@@ -165,20 +148,22 @@ class InventoryMovementRead(ORMReadSchema):
 
 
 class AllocationCreate(StrictInputSchema):
-    mission_id: uuid.UUID
     need_id: uuid.UUID
     lot_balance_id: uuid.UUID
-    reserved_quantity: PositiveInt
+    quantity: PositiveInt
 
 
-class AllocationUpdate(StrictInputSchema):
-    expected_version: RowVersionInt
-    dispatched_quantity: NonNegativeInt | None = None
-    confirmed_quantity: NonNegativeInt | None = None
-    returned_quantity: NonNegativeInt | None = None
-    lost_quantity: NonNegativeInt | None = None
-    released_quantity: NonNegativeInt | None = None
-    status: AllocationStatus | None = None
+class AllocationQuantityAction(StrictInputSchema):
+    expected_version: RowVersionInt | None = None
+    quantity: PositiveInt | None = None
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class AllocationCustodyDisposition(StrictInputSchema):
+    expected_version: RowVersionInt | None = None
+    disposition: CustodyDisposition
+    quantity: PositiveInt
+    reason: str = Field(min_length=1, max_length=2000)
 
 
 class AllocationRead(TimestampedReadSchema):

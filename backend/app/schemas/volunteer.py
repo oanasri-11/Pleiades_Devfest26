@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Any
 import uuid
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from app.models.enums import (
     AssignmentStatus,
@@ -54,8 +54,6 @@ class QualificationCreate(StrictInputSchema):
 class QualificationUpdate(StrictInputSchema):
     valid_until: date | None = None
     verification_status: CredentialVerificationStatus | None = None
-    verified_by_id: uuid.UUID | None = None
-    verified_at: datetime | None = None
 
 
 class QualificationRead(TimestampedReadSchema):
@@ -95,7 +93,6 @@ class AvailabilityRead(ORMReadSchema):
 
 
 class AssignmentCreate(StrictInputSchema):
-    mission_id: uuid.UUID
     user_id: uuid.UUID
     role_in_mission: str | None = Field(default=None, max_length=100)
     notes: str | None = Field(default=None, max_length=2000)
@@ -105,6 +102,18 @@ class AssignmentRespond(StrictInputSchema):
     expected_version: RowVersionInt
     status: AssignmentStatus
     notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("status")
+    @classmethod
+    def validate_response_status(cls, value: AssignmentStatus) -> AssignmentStatus:
+        if value not in (AssignmentStatus.ACCEPTED, AssignmentStatus.DECLINED):
+            raise ValueError("status must be 'accepted' or 'declined'")
+        return value
+
+
+class AssignmentRevoke(StrictInputSchema):
+    expected_version: RowVersionInt
+    reason: str | None = Field(default=None, max_length=2000)
 
 
 class AssignmentRead(TimestampedReadSchema):

@@ -1,16 +1,18 @@
 """Beneficiary ORM model aligned with architecture/01-domain-data.md."""
 
+from datetime import datetime
 from typing import TYPE_CHECKING
 import uuid
 
-from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Integer, String, Text, Uuid
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
-from app.models.enums import BeneficiaryType, HouseholdRelationshipRole, sa_enum
+from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, utc_now
+from app.models.enums import BeneficiaryType, HouseholdRelationshipRole, IdentityLinkType, sa_enum
 
 if TYPE_CHECKING:
     from app.models.geography import Region
+    from app.models.identity import User
     from app.models.need import Need
     from app.models.report import Report
 
@@ -66,6 +68,7 @@ class Beneficiary(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     location_description: Mapped[str | None] = mapped_column(Text, nullable=True)
     vulnerability_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    qr_reference: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     row_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
@@ -86,4 +89,79 @@ class Beneficiary(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     needs: Mapped[list["Need"]] = relationship(
         back_populates="subject_beneficiary",
+    )
+
+
+class IdentityLink(UUIDPrimaryKeyMixin, Base):
+    """Audited candidate, link, merge, or reversal record between Beneficiary records."""
+
+    __tablename__ = "identity_links"
+    __table_args__ = (
+        CheckConstraint(
+            "source_beneficiary_id != target_beneficiary_id",
+            name="identity_link_distinct_subjects",
+        ),
+        CheckConstraint(
+            "link_type != 'reversal' OR reverses_link_id IS NOT NULL",
+            name="identity_link_reversal_target",
+        ),
+    )
+
+    source_beneficiary_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("beneficiaries.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=False,
+    )
+    target_beneficiary_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("beneficiaries.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=False,
+    )
+    link_type: Mapped[IdentityLinkType] = mapped_column(
+        sa_enum(IdentityLinkType, name="identity_link_type"),
+        index=True,
+        nullable=False,
+    )
+    effective_beneficiary_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("beneficiaries.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=True,
+    )
+    reverses_link_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("identity_links.id", ondelete="RESTRICT"),
+        unique=True,
+        nullable=True,
+    )
+    reviewer_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        index=True,
+        nullable=False,
+    )
+
+    source_beneficiary: Mapped["Beneficiary"] = relationship(
+        foreign_keys=[source_beneficiary_id],
+    )
+    target_beneficiary: Mapped["Beneficiary"] = relationship(
+        foreign_keys=[target_beneficiary_id],
+    )
+    effective_beneficiary: Mapped["Beneficiary | None"] = relationship(
+        foreign_keys=[effective_beneficiary_id],
+    )
+    reverses_link: Mapped["IdentityLink | None"] = relationship(
+        remote_side="IdentityLink.id",
+        foreign_keys=[reverses_link_id],
+    )
+    reviewer_user: Mapped["User | None"] = relationship(
+        foreign_keys=[reviewer_user_id],
     )

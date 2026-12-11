@@ -1,4 +1,4 @@
-"""Domain enumerations aligned with the WASL / GAITH architecture specification."""
+"""Domain enumerations aligned with the GAITH architecture specification."""
 
 from enum import IntEnum, StrEnum
 from typing import TypeVar
@@ -117,7 +117,7 @@ class HouseholdRelationshipRole(StrEnum):
 
 
 class ReportSourceType(StrEnum):
-    WASL_SOS = "wasl_sos"
+    OFFLINE_SOS = "offline_sos"
     FIELD_STAFF = "field_staff"
     COMMUNITY_REPORTER = "community_reporter"
     PARTNER_ORG = "partner_org"
@@ -214,6 +214,8 @@ class InventoryMovementType(StrEnum):
     RELEASE = "release"
     ISSUE = "issue"
     CONFIRM_DELIVERY = "confirm_delivery"
+    TRANSFER_OUT = "transfer_out"
+    TRANSFER_IN = "transfer_in"
     RETURN = "return"
     LOSS = "loss"
     ADJUSTMENT = "adjustment"
@@ -238,6 +240,7 @@ class MissionType(StrEnum):
 
 class MissionStatus(StrEnum):
     OPEN = "open"
+    RESERVED = "reserved"
     ASSIGNED = "assigned"
     IN_PROGRESS = "in_progress"
     COMPLETED = "completed"
@@ -299,6 +302,7 @@ class MessageKind(StrEnum):
     UPDATE = "UPDATE"
     CANCEL = "CANCEL"
     ACK = "ACK"
+    ALERT = "ALERT"
 
 
 class MessageDisposition(StrEnum):
@@ -346,3 +350,25 @@ class ConflictResolutionStatus(StrEnum):
     CONFIRMED = "confirmed"
     REJECTED = "rejected"
     RESOLVED = "resolved"
+
+
+class IdentityLinkType(StrEnum):
+    CANDIDATE = "candidate"
+    LINK = "link"
+    MERGE = "merge"
+    REVERSAL = "reversal"
+
+
+class TransferStatus(StrEnum):
+    PROPOSED = "proposed"
+    ACCEPTED = "accepted"
+    RESERVED = "reserved"
+    DISPATCHED = "dispatched"
+    RECEIVED = "received"
+    DISCREPANCY = "discrepancy"
+    CANCELLED = "cancelled"
+
+
+class CustodyDisposition(StrEnum):
+    RETURNED = "returned"
+    LOST = "lost"

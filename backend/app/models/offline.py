@@ -1,4 +1,4 @@
-"""WASL offline protocol, outbox status, rescue evidence, and sync ORM models."""
+"""GAITH offline protocol, outbox status, rescue evidence, and sync ORM models."""
 
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -114,12 +114,19 @@ class SOSRequest(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class MessageEvent(Base):
-    """Immutable WASL wire message event keyed by 16-byte event_id."""
+    """Immutable offline wire message event keyed by 16-byte event_id."""
 
     __tablename__ = "message_events"
     __table_args__ = (
         CheckConstraint("length(event_id) = 16", name="message_event_id_len_16"),
-        CheckConstraint("length(request_id) = 16", name="message_event_req_len_16"),
+        CheckConstraint(
+            "request_id IS NULL OR length(request_id) = 16",
+            name="message_event_req_len_16",
+        ),
+        CheckConstraint(
+            "kind = 'ALERT' OR request_id IS NOT NULL",
+            name="message_event_request_required",
+        ),
         CheckConstraint("length(digest) = 32", name="message_event_digest_len_32"),
         CheckConstraint("revision >= 0 AND revision <= 4294967295", name="message_event_rev_u32"),
         CheckConstraint(
@@ -162,7 +169,7 @@ class MessageEvent(Base):
         index=True,
         nullable=True,
     )
-    request_id: Mapped[bytes] = mapped_column(LargeBinary(16), index=True, nullable=False)
+    request_id: Mapped[bytes | None] = mapped_column(LargeBinary(16), index=True, nullable=True)
     kind: Mapped[MessageKind] = mapped_column(
         sa_enum(MessageKind, name="message_kind"),
         index=True,
@@ -251,7 +258,7 @@ class StatusIntent(UUIDPrimaryKeyMixin, Base):
         nullable=False,
     )
     event_id: Mapped[bytes] = mapped_column(LargeBinary(16), unique=True, nullable=False)
-    request_id: Mapped[bytes] = mapped_column(LargeBinary(16), index=True, nullable=False)
+    request_id: Mapped[bytes | None] = mapped_column(LargeBinary(16), index=True, nullable=True)
     stream_position: Mapped[int] = mapped_column(BigInteger, nullable=False)
     base_revision: Mapped[int] = mapped_column(BigInteger, nullable=False)
     issuer_id: Mapped[bytes] = mapped_column(LargeBinary(16), nullable=False)
@@ -386,7 +393,7 @@ class RescueEvidence(UUIDPrimaryKeyMixin, Base):
 
 
 class SyncBatch(UUIDPrimaryKeyMixin, Base):
-    """WASL gateway upload batch bounded to <= 16 items."""
+    """Offline gateway upload batch bounded to <= 16 items."""
 
     __tablename__ = "sync_batches"
     __table_args__ = (
@@ -433,7 +440,7 @@ class SyncBatch(UUIDPrimaryKeyMixin, Base):
 
 
 class SyncBatchItem(UUIDPrimaryKeyMixin, Base):
-    """Per-index ingestion disposition within a WASL SyncBatch."""
+    """Per-index ingestion disposition within an offline SyncBatch."""
 
     __tablename__ = "sync_batch_items"
     __table_args__ = (
@@ -476,7 +483,7 @@ class SyncBatchItem(UUIDPrimaryKeyMixin, Base):
 
 
 class Conflict(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Bounded WASL synchronization or offline rescue conflict requiring human review."""
+    """Bounded offline synchronization or rescue conflict requiring human review."""
 
     __tablename__ = "conflicts"
 

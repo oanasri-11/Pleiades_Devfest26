@@ -48,6 +48,10 @@ class Need(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="need_beneficiary_subject_target",
         ),
         CheckConstraint(
+            "subject_type = 'beneficiary' OR subject_beneficiary_id IS NULL",
+            name="need_beneficiary_fk_only_for_beneficiary",
+        ),
+        CheckConstraint(
             "item_id IS NOT NULL OR service_scope IS NOT NULL",
             name="need_item_or_service_scope",
         ),
@@ -154,6 +158,7 @@ class Need(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=True,
     )
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     override_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     row_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 

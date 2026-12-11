@@ -32,10 +32,10 @@ class Mission(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "emergency_service_scope",
             unique=True,
             sqlite_where=text(
-                "emergency_service_scope IS NOT NULL AND status IN ('open', 'assigned', 'in_progress')"
+                "emergency_service_scope IS NOT NULL AND status IN ('open', 'reserved', 'assigned', 'in_progress')"
             ),
             postgresql_where=text(
-                "emergency_service_scope IS NOT NULL AND status IN ('open', 'assigned', 'in_progress')"
+                "emergency_service_scope IS NOT NULL AND status IN ('open', 'reserved', 'assigned', 'in_progress')"
             ),
         ),
     )

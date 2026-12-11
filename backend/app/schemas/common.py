@@ -3,9 +3,11 @@
 import base64
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Generic, TypeVar
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer
+
+T = TypeVar("T")
 
 
 def _decode_base64url(value: Any) -> bytes:
@@ -22,7 +24,7 @@ def _decode_base64url(value: Any) -> bytes:
 
 
 def _encode_base64url_unpadded(value: bytes) -> str:
-    """Encode bytes as unpadded base64url per WASL HTTP contracts."""
+    """Encode bytes as unpadded base64url per GAITH offline HTTP contracts."""
     return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
 
 
@@ -87,3 +89,10 @@ class TimestampedReadSchema(ORMReadSchema):
 
     created_at: datetime
     updated_at: datetime
+
+
+class Page(BaseModel, Generic[T]):
+    """Keyset-paginated response envelope."""
+
+    items: list[T]
+    next_cursor: str | None = None

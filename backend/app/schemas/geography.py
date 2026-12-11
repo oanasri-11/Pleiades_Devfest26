@@ -109,8 +109,6 @@ class AssessmentCreate(StrictInputSchema):
 class AssessmentUpdate(StrictInputSchema):
     expected_version: RowVersionInt
     verification_status: VerificationStatus | None = None
-    verified_by_id: uuid.UUID | None = None
-    verified_at: datetime | None = None
     summary: str | None = Field(default=None, min_length=1, max_length=10000)
 
 

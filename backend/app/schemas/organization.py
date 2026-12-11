@@ -65,7 +65,6 @@ class MembershipCreate(StrictInputSchema):
     region_id: uuid.UUID
     org_role: MembershipRole = MembershipRole.MEMBER
     status: MembershipStatus = MembershipStatus.INVITED
-    invited_by_id: uuid.UUID | None = None
 
 
 class MembershipUpdate(StrictInputSchema):

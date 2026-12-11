@@ -3,11 +3,12 @@
 from datetime import datetime
 import uuid
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from app.models.enums import DeliveryReviewStatus
 from app.schemas.common import (
     NonNegativeInt,
+    ORMReadSchema,
     PositiveInt,
     RowVersionInt,
     StrictInputSchema,
@@ -36,7 +37,6 @@ class DeliveryLineRead(TimestampedReadSchema):
 
 
 class DeliveryCreate(StrictInputSchema):
-    mission_id: uuid.UUID
     assignment_id: uuid.UUID | None = None
     client_observation_id: str = Field(min_length=1, max_length=128)
     handoff_reference: str = Field(min_length=1, max_length=100)
@@ -50,7 +50,14 @@ class DeliveryReview(StrictInputSchema):
     expected_version: RowVersionInt
     review_status: DeliveryReviewStatus
     lines: list[DeliveryLineConfirm] = Field(default_factory=list)
-    reason: str | None = Field(default=None, max_length=2000)
+    reason: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("review_status")
+    @classmethod
+    def validate_terminal_decision(cls, value: DeliveryReviewStatus) -> DeliveryReviewStatus:
+        if value not in (DeliveryReviewStatus.VERIFIED, DeliveryReviewStatus.REJECTED):
+            raise ValueError("review_status must be 'verified' or 'rejected'")
+        return value
 
 
 class DeliveryRead(TimestampedReadSchema):
@@ -69,3 +76,21 @@ class DeliveryRead(TimestampedReadSchema):
     delivered_at: datetime | None = None
     row_version: RowVersionInt
     lines: list[DeliveryLineRead] = Field(default_factory=list)
+
+
+class FeedbackCreate(StrictInputSchema):
+    incident_id: uuid.UUID
+    mission_id: uuid.UUID | None = None
+    delivery_id: uuid.UUID | None = None
+    narrative: str = Field(min_length=1, max_length=4000)
+
+
+class FeedbackRead(ORMReadSchema):
+    """Feedback summary excluding restricted narrative text."""
+
+    id: uuid.UUID
+    incident_id: uuid.UUID
+    mission_id: uuid.UUID | None = None
+    delivery_id: uuid.UUID | None = None
+    submitted_by_user_id: uuid.UUID | None = None
+    created_at: datetime

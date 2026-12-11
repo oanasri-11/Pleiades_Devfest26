@@ -22,6 +22,13 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def ensure_aware(dt: datetime) -> datetime:
+    """Ensure a datetime is timezone-aware in UTC (normalizing SQLite naive datetimes)."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 class Base(DeclarativeBase):
     """Base class for all GAITH SQLAlchemy ORM models."""
 

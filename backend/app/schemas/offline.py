@@ -1,9 +1,9 @@
-"""WASL offline protocol, outbox status, rescue evidence, and sync Pydantic v2 schemas."""
+"""GAITH offline protocol, outbox status, rescue evidence, and sync Pydantic v2 schemas."""
 
 from datetime import datetime
 import uuid
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from app.models.enums import (
     ConflictResolutionStatus,
@@ -41,17 +41,12 @@ class SOSRequestRead(TimestampedReadSchema):
     row_version: RowVersionInt
 
 
-class EventRecipientRead(ORMReadSchema):
-    message_event_id: HexBytes16
-    recipient_key_id: HexBytes16
-    sealed_key: Base64UrlBytes
-    created_at: datetime
-
-
 class MessageEventRead(ORMReadSchema):
+    """Metadata view of an offline wire message event (never exposes raw_packet or sealed keys)."""
+
     event_id: HexBytes16
     sos_request_uuid: uuid.UUID | None = None
-    request_id: HexBytes16
+    request_id: HexBytes16 | None = None
     kind: MessageKind
     revision: int
     issuer_id: HexBytes16 | None = None
@@ -62,15 +57,15 @@ class MessageEventRead(ORMReadSchema):
     ttl_seconds: int
     hop_limit: int
     signer_bytes: Base64UrlBytes
-    raw_packet: Base64UrlBytes
     disposition: MessageDisposition
     ack_code: int | None = None
     ack_detail: int | None = None
     received_at: datetime
-    recipients: list[EventRecipientRead] = Field(default_factory=list)
 
 
 class StatusIntentRead(ORMReadSchema):
+    """Outbound status intent projection (never exposes raw signed_packet)."""
+
     id: uuid.UUID
     sos_request_id: uuid.UUID
     event_id: HexBytes16
@@ -82,37 +77,24 @@ class StatusIntentRead(ORMReadSchema):
     status_code: int
     detail: int
     signing_status: OutboxSigningStatus
-    signed_packet: Base64UrlBytes | None = None
     issued_at: datetime | None = None
     expires_at: datetime | None = None
     created_at: datetime
 
 
-class StatusGrantRead(ORMReadSchema):
-    """Metadata view of a status-pull grant (never exposes grant_hash)."""
-
-    id: uuid.UUID
-    sos_request_id: uuid.UUID
-    device_id: uuid.UUID | None = None
-    last_cursor: NonNegativeInt
-    expires_at: datetime
-    revoked_at: datetime | None = None
-    created_at: datetime
-
-
-class WASLBatchItemInput(StrictInputSchema):
+class OfflineBatchItemInput(StrictInputSchema):
     packet: Base64UrlBytes = Field(min_length=1, max_length=768)
 
 
-class WASLBatchUpload(StrictInputSchema):
-    """Gateway batch ingest payload matching POST /api/v1/wasl/batches."""
+class OfflineBatchUpload(StrictInputSchema):
+    """Gateway batch ingest payload matching POST /api/v1/offline/batches."""
 
     version: int = Field(default=1, ge=1, le=1)
     batch_id: uuid.UUID
-    items: list[WASLBatchItemInput] = Field(min_length=1, max_length=16)
+    items: list[OfflineBatchItemInput] = Field(min_length=1, max_length=16)
 
 
-class WASLBatchItemOutcomeRead(ORMReadSchema):
+class OfflineBatchItemOutcomeRead(ORMReadSchema):
     item_index: int
     message_event_id: HexBytes16 | None = None
     disposition: MessageDisposition
@@ -131,23 +113,23 @@ class SyncBatchRead(ORMReadSchema):
     conflict_count: int
     rejected_count: int
     uploaded_at: datetime
-    items: list[WASLBatchItemOutcomeRead] = Field(default_factory=list)
+    items: list[OfflineBatchItemOutcomeRead] = Field(default_factory=list)
 
 
-class WASLStatusStreamCursor(StrictInputSchema):
+class OfflineStatusStreamCursor(StrictInputSchema):
     grant: str = Field(min_length=1, max_length=256)
     cursor: NonNegativeInt | None = None
 
 
-class WASLStatusPullRequest(StrictInputSchema):
-    """Status pull request matching POST /api/v1/wasl/status/pull."""
+class OfflineStatusPullRequest(StrictInputSchema):
+    """Status pull request matching POST /api/v1/offline/status/pull."""
 
-    streams: list[WASLStatusStreamCursor] = Field(min_length=1, max_length=8)
+    streams: list[OfflineStatusStreamCursor] = Field(min_length=1, max_length=8)
     limit: int = Field(default=16, ge=1, le=16)
 
 
 class RescueEvidenceCreate(StrictInputSchema):
-    """Rescue evidence submission matching POST /api/v1/wasl/rescue-evidence."""
+    """Rescue evidence submission matching POST /api/v1/offline/rescue-evidence."""
 
     packet: Base64UrlBytes = Field(min_length=1, max_length=768)
     evidence_type: str = Field(min_length=1, max_length=64)
@@ -156,6 +138,13 @@ class RescueEvidenceCreate(StrictInputSchema):
 
 class RescueEvidenceReview(StrictInputSchema):
     review_status: VerificationStatus
+
+    @field_validator("review_status")
+    @classmethod
+    def validate_terminal_decision(cls, value: VerificationStatus) -> VerificationStatus:
+        if value not in (VerificationStatus.VERIFIED, VerificationStatus.REJECTED):
+            raise ValueError("review_status must be 'verified' or 'rejected'")
+        return value
 
 
 class RescueEvidenceRead(ORMReadSchema):
@@ -175,6 +164,15 @@ class RescueEvidenceRead(ORMReadSchema):
 class ConflictDecision(StrictInputSchema):
     resolution_status: ConflictResolutionStatus
     resolution_notes: str = Field(min_length=1, max_length=5000)
+
+    @field_validator("resolution_status")
+    @classmethod
+    def validate_decision_status(
+        cls, value: ConflictResolutionStatus
+    ) -> ConflictResolutionStatus:
+        if value == ConflictResolutionStatus.OPEN:
+            raise ValueError("resolution_status cannot be 'open'")
+        return value
 
 
 class ConflictRead(TimestampedReadSchema):

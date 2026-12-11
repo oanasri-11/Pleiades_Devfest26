@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 
 class Report(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Scoped intake report sourced from WASL SOS or authorized field/community reporters."""
+    """Scoped intake report sourced from offline SOS or authorized field/community reporters."""
 
     __tablename__ = "reports"
     __table_args__ = (

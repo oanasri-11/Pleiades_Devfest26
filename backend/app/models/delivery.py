@@ -17,10 +17,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, utc_now
 from app.models.enums import DeliveryReviewStatus, sa_enum
 
 if TYPE_CHECKING:
+    from app.models.geography import Incident
     from app.models.identity import User
     from app.models.inventory import Allocation
     from app.models.mission import Mission
@@ -137,4 +138,55 @@ class DeliveryLine(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     allocation: Mapped["Allocation"] = relationship(
         back_populates="delivery_lines",
         foreign_keys=[allocation_id],
+    )
+
+
+class Feedback(UUIDPrimaryKeyMixin, Base):
+    """Case-linked feedback with restricted narrative text."""
+
+    __tablename__ = "feedback"
+
+    incident_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("incidents.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=False,
+    )
+    mission_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("missions.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=True,
+    )
+    delivery_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("deliveries.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=True,
+    )
+    submitted_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    narrative: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        index=True,
+        nullable=False,
+    )
+
+    incident: Mapped["Incident"] = relationship(
+        foreign_keys=[incident_id],
+    )
+    mission: Mapped["Mission | None"] = relationship(
+        foreign_keys=[mission_id],
+    )
+    delivery: Mapped["Delivery | None"] = relationship(
+        foreign_keys=[delivery_id],
+    )
+    submitted_by_user: Mapped["User | None"] = relationship(
+        foreign_keys=[submitted_by_user_id],
     )
