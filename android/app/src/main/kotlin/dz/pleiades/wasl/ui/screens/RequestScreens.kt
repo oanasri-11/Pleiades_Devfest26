@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,7 +65,7 @@ fun HomeScreen(s: UiState, vm: AppViewModel, nav: Nav) {
         // Brand header: the emblem on forest green, with the connection state in words.
         Column(Modifier.fillMaxWidth().background(G.c.forest).statusBarsPadding().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Image(painterResource(R.drawable.logo_emblem), null, Modifier.height(56.dp).clip(RoundedCornerShape(12.dp)))
+                Image(painterResource(R.drawable.logo_emblem), null, Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)))
                 Column {
                     Text(stringResource(R.string.brand_name), style = MaterialTheme.typography.headlineMedium, color = G.c.onForest)
                     Text(stringResource(R.string.brand_tag), style = MaterialTheme.typography.bodySmall, color = G.c.onForest2)

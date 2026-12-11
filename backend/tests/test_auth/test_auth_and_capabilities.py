@@ -424,7 +424,13 @@ def test_role_and_organization_boundary_authorization(
     )
     assert self_verify_org.status_code == 403
 
-    # 4. Reporter cannot read other people's reports or approve own report
+    # 4. Reporter can list own org/region incidents, but cannot read other people's reports or approve own report
+    rep_incs = client.get("/api/v1/incidents", headers=reporter1_h)
+    assert rep_incs.status_code == 200
+    rep_inc_ids = {row["id"] for row in rep_incs.json()["items"]}
+    assert inc1["id"] in rep_inc_ids
+    assert inc2["id"] not in rep_inc_ids
+
     rep_own = client.post(
         "/api/v1/reports",
         headers=reporter1_h,

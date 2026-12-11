@@ -36,8 +36,8 @@
   --info: #2c6477;
   --info-bg: #dcebf0;
 
-  --font: "IBM Plex Sans Arabic", system-ui, sans-serif;
-  --font-num: "IBM Plex Sans", "IBM Plex Sans Arabic", sans-serif;
+  --font: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --font-num: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
   --r-sm: 8px;

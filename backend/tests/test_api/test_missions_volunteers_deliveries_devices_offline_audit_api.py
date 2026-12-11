@@ -476,6 +476,7 @@ def test_devices_offline_and_openapi_route_coverage(client: TestClient, db_sessi
     assert client.get(f"/api/v1/offline/sync-batches/{batch.id}", headers=coord_headers).status_code == 200
 
     assert len(client.get("/api/v1/offline/rescue-evidence", headers=coord_headers).json()["items"]) == 1
+    assert client.get(f"/api/v1/offline/rescue-evidence/{ev.id}", headers=coord_headers).status_code == 200
     assert (
         client.post(
             f"/api/v1/offline/rescue-evidence/{ev.id}/review",
@@ -496,11 +497,11 @@ def test_devices_offline_and_openapi_route_coverage(client: TestClient, db_sessi
         == 200
     )
 
-    # Verify OpenAPI schema exposes expected 112 paths / 161 operations
+    # Verify OpenAPI schema exposes expected 113 paths / 162 operations
     spec = app.openapi()
     op_count = sum(
         len([m for m in methods if m in ("get", "post", "put", "patch", "delete")])
         for methods in spec["paths"].values()
     )
-    assert len(spec["paths"]) == 112
-    assert op_count == 161
+    assert len(spec["paths"]) == 113
+    assert op_count == 162

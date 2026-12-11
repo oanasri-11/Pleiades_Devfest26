@@ -26,6 +26,7 @@ from app.models.enums import (
     OrganizationVerificationStatus,
     PledgeStatus,
 )
+from app.models.geography import Region
 from app.models.inventory import InventoryMovement, Item, Lot, LotBalance, StockLocation
 from app.models.need import Need
 from app.models.organization import Organization
@@ -197,6 +198,12 @@ def public_offers(
             select(Item).where(Item.id.in_(bucket_item_ids), Item.is_active.is_(True))
         ).all()
     }
+    regions = {
+        reg.id: reg.name
+        for reg in db.scalars(
+            select(Region).where(Region.id.in_(bucket_region_ids))
+        ).all()
+    }
     cps = list(
         db.scalars(
             select(CollectionPoint)
@@ -222,15 +229,22 @@ def public_offers(
         item = items.get(itm_id)
         if item is None:
             continue
+        reg_name = regions.get(reg_id, str(reg_id)[:8])
         for cp in sorted(cps_by_region.get(reg_id, []), key=lambda c: str(c.id)):
             offers.append(
                 PublicOfferRead(
                     offer_ref=_encode_offer_ref(reg_id, itm_id),
                     region_id=reg_id,
+                    region_name=reg_name,
                     item_id=itm_id,
+                    item_name=item.name,
                     canonical_unit=item.canonical_unit,
                     quantity_band=_quantity_band(total),
                     collection_point_id=cp.id,
+                    collection_point_name=cp.name,
+                    public_address=cp.public_address,
+                    operating_hours=cp.operating_hours,
+                    handling_instructions=cp.handling_instructions,
                     as_of=as_of,
                 )
             )
@@ -264,6 +278,14 @@ def public_statistics(db: Session) -> list[PublicStatisticsRead]:
     for reg_id, status_val, cnt in rows:
         by_region.setdefault(reg_id, {})[status_val] = int(cnt)
 
+    regions = (
+        {
+            reg.id: reg.name
+            for reg in db.scalars(select(Region).where(Region.id.in_(by_region.keys()))).all()
+        }
+        if by_region
+        else {}
+    )
     as_of = utc_now().replace(minute=0, second=0, microsecond=0)
     min_count = settings.PUBLIC_MIN_COUNT
 
@@ -273,6 +295,7 @@ def public_statistics(db: Session) -> list[PublicStatisticsRead]:
     return [
         PublicStatisticsRead(
             region_id=reg_id,
+            region_name=regions.get(reg_id, str(reg_id)[:8]),
             verified_open=_suppress(counts.get(NeedFulfillmentStatus.OPEN, 0)),
             verified_partial=_suppress(counts.get(NeedFulfillmentStatus.PARTIAL, 0)),
             verified_fulfilled=_suppress(counts.get(NeedFulfillmentStatus.FULFILLED, 0)),

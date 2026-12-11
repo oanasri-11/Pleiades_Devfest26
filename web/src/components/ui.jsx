@@ -1,17 +1,22 @@
 import { Link } from "react-router-dom";
 import { parseCell } from "../lib/links.js";
+import logoSvg from "../../public/assets/logo.svg?raw";
+
+const cleanLogoSvg = logoSvg.replace(/\srole="img"\s+aria-label="[^"]*"/, ' aria-hidden="true"');
 
 export const Icon = ({ name, size = "", mirror = false, label }) => (
   <span className={`icon ${size} ${mirror ? "mirror" : ""}`} aria-hidden={label ? undefined : true} aria-label={label}>{name}</span>
 );
 
-// The brand-sheet lockup, cropped to the logotype (x 90..450, y 180..350 of the 1344px sheet).
 export function Logo({ width = 140 }) {
-  const k = width / 360;
   return (
-    <span className="logo" style={{ width, height: 170 * k }} role="img" aria-label="غيث">
-      <img src="/assets/gaith-brand-sheet.webp" alt="" style={{ width: 1344 * k, left: -90 * k, top: -180 * k }} />
-    </span>
+    <span
+      className="logo"
+      style={{ width }}
+      role="img"
+      aria-label="GAITH"
+      dangerouslySetInnerHTML={{ __html: cleanLogoSvg }}
+    />
   );
 }
 
@@ -35,7 +40,7 @@ export const Btn = ({ to, onClick, kind = "", lg, block, children, ...rest }) =>
   return to ? <Link to={to} className={cls} {...rest}>{children}</Link> : <button type="button" className={cls} onClick={onClick} {...rest}>{children}</button>;
 };
 
-export const Skeleton = () => <div className="skel" role="status" aria-label="جارٍ التحميل"><i /><i /><i /><i /><i /></div>;
+export const Skeleton = () => <div className="skel" role="status" aria-label="Loading"><i /><i /><i /><i /><i /></div>;
 
 export const Blocked = ({ icon, title, body, action }) => (
   <div className="block"><Icon name={icon} size="xl" /><h2>{title}</h2><p>{body}</p>

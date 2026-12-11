@@ -1,6 +1,6 @@
 // Authenticated API client for the GAITH FastAPI backend (/api/v1).
-// The backend uses Authorization: Bearer <JWT> only (no cookies). The token lives in sessionStorage so it ends with the tab
-// and is never put in a URL. Errors follow the backend format {code, retryable, detail}.
+// Uses Authorization: Bearer <JWT> only (no cookies). Session lives in sessionStorage
+// and domain errors map to {code, retryable, detail}.
 export const BASE = "/api/v1";
 export const LIVE = import.meta.env.VITE_USE_API === "1";
 const KEY = "gaith.session";
@@ -21,7 +21,11 @@ const expSubs = new Set();
 export const onExpired = (f) => { expSubs.add(f); return () => expSubs.delete(f); };
 export const getSession = () => session;
 export const subscribe = (f) => { subs.add(f); return () => subs.delete(f); };
-export function setSession(s) { session = s; try { s ? sessionStorage.setItem(KEY, JSON.stringify(s)) : sessionStorage.removeItem(KEY); } catch { /* storage unavailable */ } emit(); }
+export function setSession(s) {
+  session = s;
+  try { s ? sessionStorage.setItem(KEY, JSON.stringify(s)) : sessionStorage.removeItem(KEY); } catch { /* storage unavailable */ }
+  emit();
+}
 
 const qs = (q) => {
   const p = new URLSearchParams();
@@ -30,8 +34,8 @@ const qs = (q) => {
   return s ? `?${s}` : "";
 };
 
-// auth: true sends the bearer token and ends the local session on 401. auth: false is for public endpoints.
-export async function api(path, { method = "GET", body, query, auth = true } = {}) {
+// auth: true sends Bearer token and clears local session on 401. auth: false is for public endpoints.
+export async function api(path, { method = "GET", body, query, auth = true, quiet = false } = {}) {
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (method !== "GET" && method !== "DELETE") headers["Idempotency-Key"] = crypto.randomUUID();
@@ -40,18 +44,20 @@ export async function api(path, { method = "GET", body, query, auth = true } = {
   try {
     res = await fetch(BASE + path + qs(query), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
   } catch {
-    throw new ApiError(0, "NETWORK", "تعذّر الاتصال بالخادم", true);
+    console.error(`[GAITH API] ${method} ${path} failed (network error)`);
+    throw new ApiError(0, "NETWORK", "Unable to reach the server", true);
   }
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
   if (!res.ok) {
+    if (!quiet || (res.status !== 403 && res.status !== 404)) {
+      console.error(`[GAITH API] ${method} ${path} failed (${res.status})`);
+    }
     if (res.status === 401 && auth && session) { setSession(null); expSubs.forEach((f) => f()); }
-    // FastAPI validation errors arrive as {detail: [...]}, domain errors as {code, retryable, detail}.
-    const detail = Array.isArray(data?.detail) ? data.detail.map((d) => d.msg).join("، ") : data?.detail;
+    const detail = Array.isArray(data?.detail) ? data.detail.map((d) => d.msg).join(", ") : data?.detail;
     throw new ApiError(res.status, data?.code || (res.status === 422 ? "VALIDATION" : "ERROR"), detail, !!data?.retryable);
   }
   return data;
 }
 
-// Walks a keyset-paginated list ({items, next_cursor}) one page at a time.
-export const page = (path, { cursor, limit = 25, ...query } = {}) => api(path, { query: { ...query, cursor, limit } });
+export const page = (path, { cursor, limit = 25, quiet = false, ...query } = {}) => api(path, { query: { ...query, cursor, limit }, quiet });

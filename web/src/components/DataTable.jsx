@@ -2,17 +2,16 @@ import { Link } from "react-router-dom";
 import { Cell } from "./ui.jsx";
 import { parseCell } from "../lib/links.js";
 
-// Wide: accessible grid with a horizontal scroll area. Narrow: stacked rows that keep the decision-critical first fields.
+// Wide: accessible grid with horizontal scroll. Narrow: stacked cards keeping decision-critical leading fields.
 export default function DataTable({ cols, rows, to, small, footer = true }) {
   const n = cols.length;
   const grid = { gridTemplateColumns: `minmax(0,1.5fr) ${n > 1 ? `repeat(${n - 1},minmax(0,1fr))` : ""}` };
-  
+
   const dest = (i) => (typeof to === "function" ? to(i) : to);
-  const rowProps = (i) => (dest(i) ? { to: dest(i) } : {});
   const row = (i, props, children) => (dest(i) ? <Link key={i} to={dest(i)} {...props}>{children}</Link> : <div key={i} {...props}>{children}</div>);
   return (
     <>
-      <div className="tablewrap tbl-wide" tabIndex={0} role="region" aria-label="الجدول، يمكن تمريره أفقياً">
+      <div className="tablewrap tbl-wide" tabIndex={0} role="region" aria-label="Scrollable data table">
         <div className={`tbl ${small ? "small" : ""}`} role="table">
           <div className="tr head" role="row" style={grid}>{cols.map((c) => <span key={c} role="columnheader">{c}</span>)}</div>
           {rows.map((r, i) => (
@@ -32,7 +31,12 @@ export default function DataTable({ cols, rows, to, small, footer = true }) {
           );
         })}
       </div>
-      {footer && !small && <div className="tfoot"><span>المعروض {rows.length} · الصفحة الأولى</span><span>تحميل المزيد (next_cursor)</span></div>}
+      {footer && !small && (
+        <div className="tfoot">
+          <span>Showing {rows.length} {rows.length === 1 ? "record" : "records"}</span>
+          <span>Sample coordination view</span>
+        </div>
+      )}
     </>
   );
 }

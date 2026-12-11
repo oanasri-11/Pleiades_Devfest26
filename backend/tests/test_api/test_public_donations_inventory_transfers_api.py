@@ -166,11 +166,16 @@ def test_public_donations_inventory_and_transfers_api(
         },
     )
 
-    # Public offers & statistics remain accessible anonymously
+    # Public offers & statistics remain accessible anonymously with safe labels
     offers = client.get(f"/api/v1/public/offers?region_id={reg['id']}").json()
     assert len(offers) == 1
     assert offers[0]["quantity_band"] == "50-199"
-    assert client.get("/api/v1/public/statistics").status_code == 200
+    assert offers[0]["item_name"] == "Blanket pub1"
+    assert offers[0]["region_name"] == "Region pub1"
+    assert offers[0]["collection_point_name"] == "Central Drop-off"
+    stats_resp = client.get("/api/v1/public/statistics")
+    assert stats_resp.status_code == 200
+    assert stats_resp.json()[0]["region_name"] == "Region pub1"
 
     # Public pledge create, status, drop-off lookup, and cancel
     pledge_res = client.post(
