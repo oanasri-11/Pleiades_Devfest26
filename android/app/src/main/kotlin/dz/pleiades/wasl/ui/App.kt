@@ -67,6 +67,7 @@ fun App(vm: AppViewModel = viewModel()) {
                 is Route.RescueDetail -> RescueDetailScreen(r.id, s, vm, nav)
                 Route.Settings -> SettingsScreen(s, vm, nav)
                 Route.Emergency -> EmergencyScreen(nav)
+                Route.MeshDebug -> MeshDebugScreen(nav)
             }
         }
         // Notices take their own row above the tab bar, so they push content up instead of covering a button.

@@ -40,6 +40,8 @@ fun MoreScreen(s: UiState, nav: Nav) {
             SectionLabel(stringResource(R.string.more_general))
             Card {
                 NavRow(stringResource(R.string.settings_title), stringResource(R.string.more_settings_sub), Icons.Rounded.Settings, { nav.push(Route.Settings) })
+                Divider()
+                NavRow("Mesh debug (BLE)", "Developer: peers, stored messages, transfers", Icons.Rounded.Settings, { nav.push(Route.MeshDebug) })
             }
         }
     }

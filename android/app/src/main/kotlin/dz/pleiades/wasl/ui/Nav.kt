@@ -21,6 +21,7 @@ sealed interface Route {
     data class RescueDetail(val id: String) : Route
     data object Settings : Route
     data object Emergency : Route
+    data object MeshDebug : Route
 }
 
 val Route.isTab get() = this is Route.Home || this is Route.Requests || this is Route.Relay || this is Route.More

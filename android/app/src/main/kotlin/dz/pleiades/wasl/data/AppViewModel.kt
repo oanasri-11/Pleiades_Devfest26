@@ -118,6 +118,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(requests = listOf(r) + it.requests, draft = if (clearDraft) AidDraft() else it.draft, now = r.createdAt)
         }
         store.saveRequests(_state.value.requests, clearDraft = clearDraft)
+        // Hand an encrypted+signed copy to the mesh. Refuses (never falls back to plaintext) when no backend key is pinned.
+        runCatching { dz.pleiades.wasl.mesh.MeshController.get(getApplication()).submitRequest(r) }
         say(Msg.REQUEST_STORED)
         if (_state.value.settings.demoMode) demoTimeline(r.id)
     }
