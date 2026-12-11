@@ -8,6 +8,8 @@ enum class Urgency { NORMAL, URGENT, LIFE_THREATENING }
 
 enum class LocationSource { GPS, LANDMARK, UNKNOWN }
 
+enum class RequestKind { AID, SOS }
+
 /** Which carrier a step travelled on. Always shown next to the step. */
 enum class Carrier { LOCAL, NEARBY, SMS, NETWORK }
 
@@ -60,10 +62,11 @@ data class SosRequest(
     val ttlSeconds: Long = 86_400,
     val events: List<StepEvent> = emptyList(),
     val withdrawalRequestedAt: Long? = null,
+    val kind: RequestKind = RequestKind.AID,
 )
 
 /** The unsent form. Kept on disk so an interrupted permission prompt or a killed process loses nothing. */
-data class SosDraft(
+data class AidDraft(
     val step: Int = 0,
     val category: Category? = null,
     val urgency: Urgency = Urgency.URGENT,

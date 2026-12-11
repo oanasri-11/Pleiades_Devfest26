@@ -11,9 +11,8 @@ sealed interface Route {
     data object More : Route
 
     // Stack screens
-    data object Sos : Route
+    data object Aid : Route
     data class Request(val id: String) : Route
-    data object Pairing : Route
     data object Delivery : Route
     data object Gateway : Route
     data object SmsIngress : Route
@@ -22,7 +21,6 @@ sealed interface Route {
     data class RescueDetail(val id: String) : Route
     data object Settings : Route
     data object Emergency : Route
-    data object About : Route
 }
 
 val Route.isTab get() = this is Route.Home || this is Route.Requests || this is Route.Relay || this is Route.More
@@ -37,6 +35,6 @@ class Nav {
     fun push(r: Route) { if (stack.last() != r) stack.add(r) }
     fun tab(r: Route) { stack.clear(); stack.add(r) }
     fun back(): Boolean { if (stack.size > 1) { stack.removeAt(stack.lastIndex); return true }; return false }
-    /** Replaces the top screen, for example sending a finished SOS to its status page without leaving the form behind. */
+    /** Replaces the top screen, for example sending a finished aid request to its status page without leaving the form behind. */
     fun replace(r: Route) { if (stack.size > 1) stack.removeAt(stack.lastIndex); stack.add(r) }
 }

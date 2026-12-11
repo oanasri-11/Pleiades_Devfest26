@@ -18,10 +18,14 @@ class Persistence(context: Context) {
         List(a.length()) { requestOf(a.getJSONObject(it)) }
     }.getOrDefault(emptyList())
 
-    fun saveRequests(l: List<SosRequest>) { sp.edit().putString("requests", JSONArray(l.map { toJson(it) }).toString()).apply() }
+    fun saveRequests(requests: List<SosRequest>, clearDraft: Boolean = false) {
+        val edit = sp.edit().putString("requests", JSONArray(requests.map { toJson(it) }).toString())
+        if (clearDraft) edit.remove("draft")
+        edit.apply()
+    }
 
-    fun loadDraft(): SosDraft = runCatching { draftOf(JSONObject(sp.getString("draft", "{}")!!)) }.getOrDefault(SosDraft())
-    fun saveDraft(d: SosDraft) { sp.edit().putString("draft", toJson(d).toString()).apply() }
+    fun loadDraft(): AidDraft = runCatching { draftOf(JSONObject(sp.getString("draft", "{}")!!)) }.getOrDefault(AidDraft())
+    fun saveDraft(d: AidDraft) { sp.edit().putString("draft", toJson(d).toString()).apply() }
 
     fun loadSettings(): Settings = runCatching {
         val o = JSONObject(sp.getString("settings", "{}")!!)
@@ -85,6 +89,7 @@ class Persistence(context: Context) {
 
     private fun toJson(r: SosRequest) = JSONObject()
         .put("id", r.id).put("ref", r.ref).put("createdAt", r.createdAt).put("category", r.category.name)
+        .put("kind", r.kind.name)
         .put("urgency", r.urgency.name).put("people", r.people).put("locationSource", r.locationSource.name)
         .put("locationText", r.locationText ?: JSONObject.NULL).put("lat", r.lat ?: JSONObject.NULL)
         .put("lon", r.lon ?: JSONObject.NULL).put("accuracyM", r.accuracyM ?: JSONObject.NULL)
@@ -104,6 +109,7 @@ class Persistence(context: Context) {
             accuracyM = o.optIntOrNull("accuracyM"), locationAt = o.optLongOrNull("locationAt"), note = o.optString("note"),
             revision = o.optInt("revision", 1), ttlSeconds = o.optLong("ttl", 86_400),
             withdrawalRequestedAt = o.optLongOrNull("withdrawalRequestedAt"),
+            kind = enumOf(o.optString("kind"), RequestKind.AID),
             events = List(ev.length()) {
                 val e = ev.getJSONObject(it)
                 StepEvent(enumOf(e.optString("k"), StepKind.CREATED), enumOf(e.optString("c"), Carrier.LOCAL), e.getLong("at"), e.optStringOrNull("d"))
@@ -111,13 +117,13 @@ class Persistence(context: Context) {
         )
     }
 
-    private fun toJson(d: SosDraft) = JSONObject()
+    private fun toJson(d: AidDraft) = JSONObject()
         .put("step", d.step).put("category", d.category?.name ?: JSONObject.NULL).put("urgency", d.urgency.name)
         .put("people", d.people).put("locationSource", d.locationSource?.name ?: JSONObject.NULL)
         .put("locationText", d.locationText).put("lat", d.lat ?: JSONObject.NULL).put("lon", d.lon ?: JSONObject.NULL)
         .put("accuracyM", d.accuracyM ?: JSONObject.NULL).put("locationAt", d.locationAt ?: JSONObject.NULL).put("gpsConfirmed", d.gpsConfirmed).put("note", d.note)
 
-    private fun draftOf(o: JSONObject) = SosDraft(
+    private fun draftOf(o: JSONObject) = AidDraft(
         step = o.optInt("step"), category = o.optStringOrNull("category")?.let { enumOf(it, Category.OTHER) },
         urgency = enumOf(o.optString("urgency"), Urgency.URGENT), people = o.optInt("people", 1),
         locationSource = o.optStringOrNull("locationSource")?.let { enumOf(it, LocationSource.UNKNOWN) },

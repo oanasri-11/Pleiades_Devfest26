@@ -7,23 +7,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.Sensors
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -48,20 +37,9 @@ fun MoreScreen(s: UiState, nav: Nav) {
                 NavRow(stringResource(R.string.rescue_title), stringResource(R.string.more_rescue_sub), Icons.Rounded.Security, { nav.push(Route.RescueGate) },
                     trailing = if (s.rescue.enrolled) stringResource(R.string.more_enrolled) else null)
             }
-            SectionLabel(stringResource(R.string.more_roles))
-            Card {
-                NavRow(stringResource(R.string.gw_title), stringResource(R.string.more_gateway_sub), Icons.Rounded.Router, { nav.push(Route.Gateway) },
-                    trailing = if (s.settings.gatewayConsent) stringResource(R.string.layer_ready) else null)
-                Divider()
-                NavRow(stringResource(R.string.ing_title), stringResource(R.string.more_ingress_sub), Icons.Rounded.Sms, { nav.push(Route.SmsIngress) })
-            }
             SectionLabel(stringResource(R.string.more_general))
             Card {
-                NavRow(stringResource(R.string.emergency_title), stringResource(R.string.more_emergency_sub), Icons.Rounded.Call, { nav.push(Route.Emergency) })
-                Divider()
                 NavRow(stringResource(R.string.settings_title), stringResource(R.string.more_settings_sub), Icons.Rounded.Settings, { nav.push(Route.Settings) })
-                Divider()
-                NavRow(stringResource(R.string.about_title), null, Icons.Rounded.Info, { nav.push(Route.About) })
             }
         }
     }
@@ -70,7 +48,6 @@ fun MoreScreen(s: UiState, nav: Nav) {
 @Composable
 fun SettingsScreen(s: UiState, vm: AppViewModel, nav: Nav) {
     val c = LocalContext.current
-    var confirmErase by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         TopBar(stringResource(R.string.settings_title), onBack = { nav.back() })
         Page {
@@ -88,23 +65,8 @@ fun SettingsScreen(s: UiState, vm: AppViewModel, nav: Nav) {
                 PermRow(stringResource(R.string.link_cellular), s.env.cellular)
                 GButton(stringResource(R.string.set_recheck), { vm.refreshEnv() }, kind = BtnKind.SECONDARY)
             }
-            SectionLabel(stringResource(R.string.set_demo))
-            Card {
-                ToggleRow(stringResource(R.string.demo_toggle), stringResource(R.string.demo_toggle_sub), s.settings.demoMode, { on -> vm.setSettings { it.copy(demoMode = on) } })
-            }
-            SectionLabel(stringResource(R.string.set_data))
-            Card {
-                Text(stringResource(R.string.erase_body), style = MaterialTheme.typography.bodyMedium, color = G.c.ink2)
-                GButton(stringResource(R.string.erase), { confirmErase = true }, kind = BtnKind.DANGER, icon = Icons.Rounded.Delete)
-            }
         }
     }
-    if (confirmErase) AlertDialog(
-        onDismissRequest = { confirmErase = false },
-        title = { Text(stringResource(R.string.erase_title)) }, text = { Text(stringResource(R.string.erase_confirm_body)) },
-        confirmButton = { TextButton({ vm.eraseAll(); confirmErase = false; nav.tab(Route.Home) }) { Text(stringResource(R.string.erase)) } },
-        dismissButton = { TextButton({ confirmErase = false }) { Text(stringResource(R.string.cancel)) } },
-    )
 }
 
 @Composable
@@ -135,22 +97,6 @@ fun EmergencyScreen(nav: Nav) {
                 }
             }
             Text(stringResource(R.string.em_review), style = MaterialTheme.typography.bodySmall, color = G.c.ink3)
-        }
-    }
-}
-
-@Composable
-fun AboutScreen(nav: Nav) {
-    Column(Modifier.fillMaxSize()) {
-        TopBar(stringResource(R.string.about_title), onBack = { nav.back() })
-        Page {
-            Text(stringResource(R.string.about_body), style = MaterialTheme.typography.bodyLarge, color = G.c.ink)
-            SectionLabel(stringResource(R.string.about_provisional))
-            Card {
-                listOf(R.string.about_p1, R.string.about_p2, R.string.about_p3, R.string.about_p4, R.string.about_p5, R.string.about_p6).forEach {
-                    Text("• " + stringResource(it), style = MaterialTheme.typography.bodyMedium, color = G.c.ink2)
-                }
-            }
         }
     }
 }

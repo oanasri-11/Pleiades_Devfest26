@@ -27,20 +27,21 @@
     <string name="conn_online">متصل بالشبكة</string>
     <string name="conn_offline">لا توجد شبكة. تُحفظ طلباتك على هذا الهاتف</string>
     <string name="home_sos">إرسال نداء استغاثة</string>
-    <string name="home_sos_sub">بدون حساب. يعمل دون إنترنت</string>
+    <string name="home_sos_sub">اضغط مطوّلاً لمدة ٣ ثوانٍ لإرسال نداء الاستغاثة</string>
+    <string name="home_sos_local">في هذا الإصدار، يُحفظ نداء الاستغاثة على الهاتف فقط.</string>
     <string name="home_latest">آخر طلب</string>
     <string name="home_none_title">لا توجد طلبات بعد</string>
-    <string name="home_none_body">عند إرسال نداء ستجد حالته هنا، مع مصدر كل خطوة ووقتها.</string>
+    <string name="home_none_body">عند إرسال طلب ستجد حالته هنا، مع مصدر كل خطوة ووقتها.</string>
     <string name="home_relay">تتابع الطلبات عبر هاتفك</string>
     <string name="home_relay_body">يساعد هاتفك في حمل طلبات الآخرين إلى أقرب هاتف أو بوابة.</string>
     <string name="home_emergency_numbers">أرقام الطوارئ</string>
-    <string name="draft_title">لديك نداء غير مكتمل</string>
+    <string name="draft_title">لديك طلب مساعدة غير مكتمل</string>
     <string name="draft_body">حُفظت إجاباتك على هذا الهاتف. أكمل من حيث توقفت.</string>
-    <string name="draft_continue">متابعة النداء</string>
+    <string name="draft_continue">متابعة الطلب</string>
     <string name="demo_title">وضع العرض التجريبي</string>
     <string name="demo_banner">الحالات التي تظهر هنا محاكاة لما ستعرضه الشبكة والبوابات والمنصة. ليست تسليماً حقيقياً.</string>
 
-    <!-- SOS flow -->
+    <!-- SOS and aid form -->
     <string name="sos_title">نداء استغاثة</string>
     <string name="sos_step_of">الخطوة %1$d من %2$d</string>
     <string name="sos_step_need">ما المساعدة المطلوبة؟</string>
@@ -49,12 +50,13 @@
     <string name="sos_step_review">راجع ثم أرسل</string>
     <string name="sos_urgency">درجة الاستعجال</string>
     <string name="sos_urgency_life_hint">يُرسَل على كل وسيلة متاحة في الوقت نفسه</string>
-    <string name="sos_emergency_note">إن كنت في خطر مباشر فاتصل بأرقام الطوارئ أولاً. هذا النداء لا يعني أن فريقاً في الطريق.</string>
+    <string name="sos_emergency_note">إن كنت في خطر مباشر فاتصل بأرقام الطوارئ أولاً. إرسال الطلب لا يعني أن فريقاً في الطريق.</string>
     <string name="sos_people">عدد الأشخاص المحتاجين للمساعدة</string>
     <string name="sos_note">ملاحظة قصيرة (اختياري)</string>
     <string name="sos_note_hint">يتبقى %1$d حرفاً. لا تكتب أسماء أو أرقام هواتف.</string>
-    <string name="sos_privacy">لا يظهر أي من تفاصيلك على شاشة القفل أو عند الإقران مع هاتف قريب.</string>
-    <string name="sos_send">إرسال النداء</string>
+    <string name="sos_privacy">لا تظهر تفاصيل طلبك على شاشة القفل.</string>
+    <string name="aid_title">طلب مساعدة</string>
+    <string name="aid_send">إرسال طلب المساعدة</string>
     <string name="sos_keep_draft">حفظ كمسودة والخروج</string>
     <string name="urg_normal">عادي</string>
     <string name="urg_urgent">عاجل</string>
@@ -72,7 +74,8 @@
     <string name="loc_landmark">وصف المكان بمعلم قريب</string>
     <string name="loc_landmark_sub">مثل اسم الحي أو مدرسة أو مسجد قريب</string>
     <string name="loc_unknown">لا أعرف مكاني</string>
-    <string name="loc_unknown_sub">يُرسل النداء دون موقع</string>
+    <string name="loc_unavailable">الموقع غير متاح</string>
+    <string name="loc_unknown_sub">يُرسل الطلب دون موقع</string>
     <string name="loc_locating">جارٍ تحديد الموقع. قد يستغرق حتى 20 ثانية.</string>
     <string name="loc_denied_title">لم يُمنح إذن الموقع</string>
     <string name="loc_denied">يمكنك منح الإذن من الإعدادات، أو اختيار وصف المكان بمعلم قريب أو «لا أعرف مكاني». إجاباتك محفوظة.</string>
@@ -102,9 +105,9 @@
     <string name="rv_no_layer">لا توجد وسيلة إرسال متاحة الآن. يُحفظ النداء ويُرسَل حين تتوفر وسيلة.</string>
     <string name="rv_layer_ready">جاهزة</string>
     <string name="rv_all_layers">لأن الحالة خطر على الحياة، يُرسَل النداء على كل الوسائل الجاهزة معاً.</string>
-    <string name="provisional_transport">إصدار تجريبي: الإرسال الفعلي عبر الشبكة والرسائل النصية يحتاج وحدة WASL غير المفعّلة بعد. يُحفظ النداء على الهاتف فقط.</string>
-    <string name="provisional_radio">إصدار تجريبي: وصلة الراديو بين الهواتف غير مفعّلة بعد. فعّل «وضع العرض التجريبي» من الإعدادات لمحاكاتها.</string>
-    <string name="msg_stored">حُفظ النداء على هذا الهاتف</string>
+    <string name="provisional_transport">إصدار تجريبي: الإرسال الفعلي عبر الشبكة والرسائل النصية يحتاج وحدة WASL غير المفعّلة بعد. يُحفظ الطلب على الهاتف فقط.</string>
+    <string name="provisional_radio">إصدار تجريبي: وصلة الراديو بين الهواتف غير مفعّلة بعد.</string>
+    <string name="msg_stored">حُفظ الطلب على هذا الهاتف</string>
     <string name="msg_draft_kept">حُفظت المسودة</string>
 
     <!-- Requests -->

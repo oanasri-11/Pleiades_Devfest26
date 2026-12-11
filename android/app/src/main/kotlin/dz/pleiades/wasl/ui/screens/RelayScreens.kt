@@ -5,16 +5,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,14 +19,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.background
 import dz.pleiades.wasl.R
 import dz.pleiades.wasl.data.AppViewModel
 import dz.pleiades.wasl.data.DeviceEnv
@@ -67,7 +59,6 @@ fun RelayScreen(s: UiState, vm: AppViewModel, nav: Nav) {
             if (on) {
                 GButton(stringResource(if (paused) R.string.relay_resume else R.string.relay_pause), { vm.setSettings { it.copy(relayPaused = !it.relayPaused) } },
                     kind = BtnKind.SECONDARY, icon = if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause)
-                GButton(stringResource(R.string.relay_pair), { vm.startPairing(); nav.push(Route.Pairing) }, icon = Icons.Rounded.Link, enabled = !paused)
             }
 
             SectionLabel(stringResource(R.string.relay_storage))
@@ -79,29 +70,6 @@ fun RelayScreen(s: UiState, vm: AppViewModel, nav: Nav) {
             }
             GButton(stringResource(R.string.delivery_open), { nav.push(Route.Delivery) }, kind = BtnKind.SECONDARY)
             Banner(stringResource(R.string.relay_privacy), Tone.INFO)
-        }
-    }
-}
-
-/** Both phones show the same four digits. Nothing is paired until the person says they match. No personal details appear here. */
-@Composable
-fun PairingScreen(s: UiState, vm: AppViewModel, nav: Nav) {
-    val p = s.pairing
-    Column(Modifier.fillMaxSize()) {
-        TopBar(stringResource(R.string.pair_title), onBack = { vm.finishPairing(false); nav.back() })
-        Page {
-            if (p == null) { Banner(stringResource(R.string.pair_none), Tone.INFO); GButton(stringResource(R.string.back), { nav.back() }); return@Page }
-            Text(stringResource(R.string.pair_intro, ltr(p.peer)), style = MaterialTheme.typography.bodyLarge, color = G.c.ink)
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(G.c.raised).padding(28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(stringResource(R.string.pair_code_label), style = MaterialTheme.typography.titleSmall, color = G.c.ink3)
-                Text(ltr(p.code.chunked(2).joinToString(" ")), style = MaterialTheme.typography.displayMedium.copy(letterSpacing = 4.sp), color = G.c.ink, textAlign = TextAlign.Center)
-            }
-            Banner(stringResource(R.string.pair_compare), Tone.WARN)
-            GButton(stringResource(R.string.pair_match), { vm.finishPairing(true); nav.back() }, icon = Icons.Rounded.Check)
-            GButton(stringResource(R.string.pair_no_match), { vm.finishPairing(false); nav.back() }, kind = BtnKind.DANGER, icon = Icons.Rounded.Close)
         }
     }
 }

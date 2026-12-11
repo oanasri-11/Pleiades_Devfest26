@@ -1,13 +1,14 @@
 package dz.pleiades.wasl.ui.screens
 
+import android.location.Location
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,15 +31,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dz.pleiades.wasl.R
 import dz.pleiades.wasl.data.AppViewModel
+import dz.pleiades.wasl.data.DeviceEnv
+import dz.pleiades.wasl.data.Gps
 import dz.pleiades.wasl.data.UiState
 import dz.pleiades.wasl.model.*
 import dz.pleiades.wasl.ui.*
@@ -49,7 +58,7 @@ private fun anyPath(s: UiState): Boolean = s.env.network || (s.settings.relayOn 
     (s.settings.smsConsent && s.settings.ingressNumber.isNotBlank() && s.env.cellular && s.env.smsPermission)
 
 @Composable
-fun HomeScreen(s: UiState, nav: Nav) {
+fun HomeScreen(s: UiState, vm: AppViewModel, nav: Nav) {
     val latest = s.requests.firstOrNull()
     Column(Modifier.fillMaxSize()) {
         // Brand header: the emblem on forest green, with the connection state in words.
@@ -66,25 +75,18 @@ fun HomeScreen(s: UiState, nav: Nav) {
         }
         Page {
             if (s.settings.demoMode) Banner(stringResource(R.string.demo_banner), Tone.WARN, title = stringResource(R.string.demo_title))
-            // The primary action: large, high contrast, one tap away.
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(if (G.c.isDark) G.c.coral else G.c.err)
-                    .clickable(role = androidx.compose.ui.semantics.Role.Button) { nav.push(Route.Sos) }.padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    androidx.compose.material3.Icon(Icons.Rounded.Sos, null, Modifier.height(40.dp).width(40.dp), tint = if (G.c.isDark) G.c.forestDeep else androidx.compose.ui.graphics.Color.White)
-                    Text(stringResource(R.string.home_sos), style = MaterialTheme.typography.headlineSmall, color = if (G.c.isDark) G.c.forestDeep else androidx.compose.ui.graphics.Color.White)
-                }
-                Text(stringResource(R.string.home_sos_sub), style = MaterialTheme.typography.bodyMedium, color = if (G.c.isDark) G.c.forestDeep else androidx.compose.ui.graphics.Color.White)
+            SosButton { location ->
+                nav.push(Route.Request(vm.sendSos(location)))
             }
+            Text(stringResource(R.string.home_sos_local), style = MaterialTheme.typography.bodySmall, color = G.c.ink3)
+            GButton(stringResource(R.string.aid_title), { nav.push(Route.Aid) }, kind = BtnKind.SECONDARY)
 
             val d = s.draft
             if (d.category != null || d.locationSource != null || d.note.isNotBlank()) {
                 Card {
                     Text(stringResource(R.string.draft_title), style = MaterialTheme.typography.titleSmall, color = G.c.ink)
                     Text(stringResource(R.string.draft_body), style = MaterialTheme.typography.bodySmall, color = G.c.ink3)
-                    GButton(stringResource(R.string.draft_continue), { nav.push(Route.Sos) })
+                    GButton(stringResource(R.string.draft_continue), { nav.push(Route.Aid) })
                 }
             }
 
@@ -112,11 +114,53 @@ fun HomeScreen(s: UiState, nav: Nav) {
 }
 
 @Composable
+private fun SosButton(onHold: (Location?) -> Unit) {
+    val context = LocalContext.current
+    val send by rememberUpdatedState(onHold)
+    var holding by remember { mutableStateOf(false) }
+    val foreground = if (G.c.isDark) G.c.forestDeep else androidx.compose.ui.graphics.Color.White
+    val background = if (G.c.isDark) G.c.coral else G.c.err
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .background(background.copy(alpha = if (holding) 0.8f else 1f))
+            .semantics(mergeDescendants = true) { role = Role.Button }
+            .pointerInput(context) {
+                awaitEachGesture {
+                    awaitFirstDown().consume()
+                    holding = true
+                    val canLocate = DeviceEnv.hasLocation(context)
+                    var location = if (canLocate) Gps.recent(context) else null
+                    val cancelGps = if (canLocate) {
+                        Gps.once(context) { fix -> if (fix != null) location = fix }
+                    } else null
+                    try {
+                        val releasedOrCancelled = withTimeoutOrNull(3_000L) {
+                            waitForUpOrCancellation()
+                            true
+                        }
+                        if (releasedOrCancelled == null) send(location)
+                    } finally {
+                        cancelGps?.invoke()
+                        holding = false
+                    }
+                }
+            }.padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            androidx.compose.material3.Icon(Icons.Rounded.Sos, null, Modifier.height(40.dp).width(40.dp), tint = foreground)
+            Text(stringResource(R.string.home_sos), style = MaterialTheme.typography.headlineSmall, color = foreground)
+        }
+        Text(stringResource(R.string.home_sos_sub), style = MaterialTheme.typography.bodyMedium, color = foreground)
+    }
+}
+
+@Composable
 private fun RequestCard(r: SosRequest, s: UiState, onClick: () -> Unit) {
     val d = Status.derive(r, s.now, anyPath(s))
     Card(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(r.category.label(), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = G.c.ink)
+            Text(if (r.kind == RequestKind.SOS) stringResource(R.string.sos_title) else r.category.label(), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = G.c.ink)
             Text(ltr(r.ref), style = MaterialTheme.typography.labelMedium, color = G.c.ink3)
         }
         Pill(d.headline.title(), d.headline.tone())
@@ -131,7 +175,7 @@ fun RequestsScreen(s: UiState, nav: Nav) {
         Page {
             if (s.requests.isEmpty()) {
                 Banner(stringResource(R.string.reqs_empty_body), Tone.INFO, title = stringResource(R.string.reqs_empty_title))
-                GButton(stringResource(R.string.home_sos), { nav.push(Route.Sos) }, kind = BtnKind.DANGER, icon = Icons.Rounded.Sos)
+                GButton(stringResource(R.string.aid_title), { nav.push(Route.Aid) })
             } else s.requests.forEach { r -> RequestCard(r, s) { nav.push(Route.Request(r.id)) } }
         }
     }
@@ -141,14 +185,13 @@ fun RequestsScreen(s: UiState, nav: Nav) {
 fun RequestDetailScreen(id: String, s: UiState, vm: AppViewModel, nav: Nav) {
     val r = s.requests.firstOrNull { it.id == id }
     if (r == null) { LaunchedBack(nav); return }
-    val c = androidx.compose.ui.platform.LocalContext.current
     val d = Status.derive(r, s.now, anyPath(s))
     val plan = LayerSelector.plan(s.settings, s.env, r.urgency)
     var confirmWithdraw by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar(stringResource(R.string.req_title), onBack = { nav.back() })
+        TopBar(stringResource(if (r.kind == RequestKind.SOS) R.string.sos_title else R.string.req_title), onBack = { nav.back() })
         Page {
             // The headline says what is proven and by whom. A later transport receipt never replaces a response.
             Column(
@@ -184,15 +227,17 @@ fun RequestDetailScreen(id: String, s: UiState, vm: AppViewModel, nav: Nav) {
 
             SectionLabel(stringResource(R.string.req_details))
             Card {
-                KV(stringResource(R.string.rv_need), r.category.label())
-                KV(stringResource(R.string.rv_urgency), r.urgency.label())
-                KV(stringResource(R.string.rv_people), ltr(r.people.toString()))
+                if (r.kind == RequestKind.AID) {
+                    KV(stringResource(R.string.rv_need), r.category.label())
+                    KV(stringResource(R.string.rv_urgency), r.urgency.label())
+                    KV(stringResource(R.string.rv_people), ltr(r.people.toString()))
+                }
                 KV(stringResource(R.string.req_ref), ltr(r.ref))
                 KV(stringResource(R.string.req_rev_label), ltr(r.revision.toString()))
                 KV(stringResource(R.string.rv_where), when (r.locationSource) {
                     LocationSource.GPS -> ltr("%.4f, %.4f".format(r.lat ?: 0.0, r.lon ?: 0.0)) + " ±" + (r.accuracyM ?: "?") + "m"
                     LocationSource.LANDMARK -> r.locationText ?: "—"
-                    LocationSource.UNKNOWN -> stringResource(R.string.loc_unknown)
+                    LocationSource.UNKNOWN -> stringResource(if (r.kind == RequestKind.SOS) R.string.loc_unavailable else R.string.loc_unknown)
                 })
                 if (r.locationSource == LocationSource.GPS && r.locationAt != null) KV(stringResource(R.string.loc_time), ltr(dayClock(r.locationAt)))
                 if (r.note.isNotBlank()) KV(stringResource(R.string.rv_note), r.note)

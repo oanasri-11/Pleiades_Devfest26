@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+pydantic-settings
+sqlalchemy
+alembic
+bcrypt
+psycopg[binary]
+email-validator

@@ -47,9 +47,9 @@ private fun Category.icon() = when (this) {
     Category.SHELTER -> Icons.Rounded.Home; Category.RESCUE -> Icons.Rounded.Engineering; Category.OTHER -> Icons.AutoMirrored.Rounded.Help
 }
 
-/** The emergency form: no account, large controls, a short default path. Every edit is stored, so nothing is lost if a permission prompt interrupts it. */
+/** The aid request form: no account, large controls, a short default path. Every edit is stored, so nothing is lost if a permission prompt interrupts it. */
 @Composable
-fun SosScreen(s: UiState, vm: dz.pleiades.wasl.data.AppViewModel, nav: Nav, onSent: (String) -> Unit) {
+fun AidScreen(s: UiState, vm: dz.pleiades.wasl.data.AppViewModel, nav: Nav, onSent: (String) -> Unit) {
     val d = s.draft
     val step = d.step.coerceIn(0, 3)
     fun go(n: Int) = vm.editDraft { it.copy(step = n) }
@@ -65,7 +65,7 @@ fun SosScreen(s: UiState, vm: dz.pleiades.wasl.data.AppViewModel, nav: Nav, onSe
         else -> true
     }
     Column(Modifier.fillMaxSize()) {
-        TopBar(stringResource(R.string.sos_title), onBack = { if (step > 0) go(step - 1) else { vm.discardIfEmpty(); nav.back() } })
+        TopBar(stringResource(R.string.aid_title), onBack = { if (step > 0) go(step - 1) else { vm.discardIfEmpty(); nav.back() } })
         Progress(step)
         Box(Modifier.weight(1f)) {
             Page {
@@ -80,7 +80,7 @@ fun SosScreen(s: UiState, vm: dz.pleiades.wasl.data.AppViewModel, nav: Nav, onSe
         }
         Column(Modifier.fillMaxWidth().background(G.c.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (step < 3) GButton(stringResource(R.string.next), onClick = { go(step + 1) }, enabled = canNext)
-            else GButton(stringResource(R.string.sos_send), onClick = { vm.sendSos()?.let(onSent) }, icon = Icons.AutoMirrored.Rounded.Send, kind = BtnKind.DANGER)
+            else GButton(stringResource(R.string.aid_send), onClick = { vm.sendAid()?.let(onSent) }, icon = Icons.AutoMirrored.Rounded.Send)
             GButton(stringResource(R.string.sos_keep_draft), onClick = { nav.back() }, kind = BtnKind.GHOST)
         }
     }
@@ -96,7 +96,7 @@ private fun Progress(step: Int) {
 }
 
 @Composable
-private fun StepNeed(d: SosDraft, vm: dz.pleiades.wasl.data.AppViewModel) {
+private fun StepNeed(d: AidDraft, vm: dz.pleiades.wasl.data.AppViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Category.entries.forEach { c -> Choice(c.label(), d.category == c, { vm.editDraft { it.copy(category = c) } }, icon = c.icon()) }
     }
@@ -112,7 +112,7 @@ private fun StepNeed(d: SosDraft, vm: dz.pleiades.wasl.data.AppViewModel) {
 }
 
 @Composable
-private fun StepWhere(d: SosDraft, vm: dz.pleiades.wasl.data.AppViewModel) {
+private fun StepWhere(d: AidDraft, vm: dz.pleiades.wasl.data.AppViewModel) {
     val c = LocalContext.current
     var locating by remember { mutableStateOf(false) }
     var denied by remember { mutableStateOf(false) }
@@ -162,7 +162,7 @@ private fun StepWhere(d: SosDraft, vm: dz.pleiades.wasl.data.AppViewModel) {
 }
 
 @Composable
-private fun StepMore(d: SosDraft, vm: dz.pleiades.wasl.data.AppViewModel) {
+private fun StepMore(d: AidDraft, vm: dz.pleiades.wasl.data.AppViewModel) {
     Stepper(stringResource(R.string.sos_people), d.people, { n -> vm.editDraft { it.copy(people = n) } })
     Field(stringResource(R.string.sos_note), d.note, { t -> vm.editDraft { it.copy(note = t.take(240)) } }, singleLine = false, minLines = 3,
         hint = stringResource(R.string.sos_note_hint, 240 - d.note.length))
@@ -170,7 +170,7 @@ private fun StepMore(d: SosDraft, vm: dz.pleiades.wasl.data.AppViewModel) {
 }
 
 @Composable
-private fun StepReview(s: UiState, d: SosDraft) {
+private fun StepReview(s: UiState, d: AidDraft) {
     val plan = LayerSelector.plan(s.settings, s.env, d.urgency)
     Card {
         KV(stringResource(R.string.rv_need), d.category?.label() ?: "—")

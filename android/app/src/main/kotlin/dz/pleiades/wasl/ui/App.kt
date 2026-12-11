@@ -53,13 +53,12 @@ fun App(vm: AppViewModel = viewModel()) {
     Column(Modifier.fillMaxSize().background(G.c.bg)) {
         Box(Modifier.weight(1f).fillMaxSize()) {
             when (val r = cur) {
-                Route.Home -> HomeScreen(s, nav)
+                Route.Home -> HomeScreen(s, vm, nav)
                 Route.Requests -> RequestsScreen(s, nav)
                 Route.Relay -> RelayScreen(s, vm, nav)
                 Route.More -> MoreScreen(s, nav)
-                Route.Sos -> SosScreen(s, vm, nav) { id -> nav.replace(Route.Request(id)) }
+                Route.Aid -> AidScreen(s, vm, nav) { id -> nav.replace(Route.Request(id)) }
                 is Route.Request -> RequestDetailScreen(r.id, s, vm, nav)
-                Route.Pairing -> PairingScreen(s, vm, nav)
                 Route.Delivery -> DeliveryScreen(s, vm, nav)
                 Route.Gateway -> GatewayScreen(s, vm, nav)
                 Route.SmsIngress -> SmsIngressScreen(s, vm, nav)
@@ -68,13 +67,12 @@ fun App(vm: AppViewModel = viewModel()) {
                 is Route.RescueDetail -> RescueDetailScreen(r.id, s, vm, nav)
                 Route.Settings -> SettingsScreen(s, vm, nav)
                 Route.Emergency -> EmergencyScreen(nav)
-                Route.About -> AboutScreen(nav)
             }
         }
         // Notices take their own row above the tab bar, so they push content up instead of covering a button.
         SnackbarHost(snack, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-        // The tab bar stays while a screen opened from a tab is on top, except in the focused emergency form.
-        if (cur != Route.Sos) BottomBar {
+        // The tab bar stays while a screen opened from a tab is on top, except in the aid request form.
+        if (cur != Route.Aid) BottomBar {
             val tab = nav.tab
             BottomBarItem(stringResource(R.string.tab_home), Icons.Rounded.Home, tab == Route.Home, { nav.tab(Route.Home) }, Modifier.weight(1f))
             BottomBarItem(stringResource(R.string.tab_requests), Icons.AutoMirrored.Rounded.Assignment, tab == Route.Requests, { nav.tab(Route.Requests) }, Modifier.weight(1f))

@@ -1,6 +1,7 @@
 package dz.pleiades.wasl.data
 
 import android.app.Application
+import android.location.Location
 import android.net.ConnectivityManager
 import android.net.Network
 import androidx.lifecycle.AndroidViewModel
@@ -32,7 +33,7 @@ data class Pairing(val code: String, val peer: String)
 
 data class UiState(
     val requests: List<SosRequest> = emptyList(),
-    val draft: SosDraft = SosDraft(),
+    val draft: AidDraft = AidDraft(),
     val settings: Settings = Settings(),
     val env: Env = Env(network = false, cellular = false, smsPermission = false, nearbyPermission = false),
     val stats: TransportStats = TransportStats(),
@@ -73,15 +74,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun say(m: Msg) { _msgs.tryEmit(m) }
 
-    // ---- SOS draft and requests ----
+    // ---- Aid draft and requests ----
 
-    fun editDraft(f: (SosDraft) -> SosDraft) { _state.update { it.copy(draft = f(it.draft)) }; store.saveDraft(_state.value.draft) }
+    fun editDraft(f: (AidDraft) -> AidDraft) { _state.update { it.copy(draft = f(it.draft)) }; store.saveDraft(_state.value.draft) }
     /** Leaves a draft that was never touched out of storage; keeps anything the person typed. */
     fun discardIfEmpty() { val d = _state.value.draft; if (d.category == null && d.locationSource == null && d.note.isBlank()) discardDraft() }
-    fun discardDraft() { _state.update { it.copy(draft = SosDraft()) }; store.saveDraft(SosDraft()) }
+    fun discardDraft() { _state.update { it.copy(draft = AidDraft()) }; store.saveDraft(AidDraft()) }
 
     /** Commits the request on this phone first. Whatever a carrier does later can only add steps. */
-    fun sendSos(): String? {
+    fun sendAid(): String? {
         val d = _state.value.draft
         val cat = d.category ?: return null
         val src = d.locationSource ?: return null
@@ -93,11 +94,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             accuracyM = d.accuracyM, locationAt = d.locationAt, note = d.note.trim(),
             events = listOf(StepEvent(StepKind.CREATED, Carrier.LOCAL, now)),
         )
-        _state.update { it.copy(requests = listOf(r) + it.requests, draft = SosDraft()) }
-        persistRequests(); store.saveDraft(SosDraft())
-        say(Msg.REQUEST_STORED)
-        if (_state.value.settings.demoMode) demoTimeline(id)
+        recordRequest(r, clearDraft = true)
         return id
+    }
+
+    fun sendSos(location: Location?): String {
+        val now = System.currentTimeMillis()
+        val id = UUID.randomUUID().toString().replace("-", "").take(16)
+        recordRequest(SosRequest(
+            id = id, ref = Status.refOf(id), createdAt = now,
+            category = Category.RESCUE, urgency = Urgency.LIFE_THREATENING, people = 1,
+            locationSource = if (location == null) LocationSource.UNKNOWN else LocationSource.GPS,
+            locationText = null, lat = location?.latitude, lon = location?.longitude,
+            accuracyM = location?.takeIf { it.hasAccuracy() }?.accuracy?.toInt(),
+            locationAt = location?.time, note = "",
+            events = listOf(StepEvent(StepKind.CREATED, Carrier.LOCAL, now)), kind = RequestKind.SOS,
+        ))
+        return id
+    }
+
+    private fun recordRequest(r: SosRequest, clearDraft: Boolean = false) {
+        _state.update {
+            it.copy(requests = listOf(r) + it.requests, draft = if (clearDraft) AidDraft() else it.draft, now = r.createdAt)
+        }
+        store.saveRequests(_state.value.requests, clearDraft = clearDraft)
+        say(Msg.REQUEST_STORED)
+        if (_state.value.settings.demoMode) demoTimeline(r.id)
     }
 
     fun withdraw(id: String) {

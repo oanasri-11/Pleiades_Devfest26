@@ -11,18 +11,26 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import dz.pleiades.wasl.data.AppViewModel
+import dz.pleiades.wasl.data.Persistence
+import dz.pleiades.wasl.model.LocationSource
+import dz.pleiades.wasl.model.RequestKind
 import org.junit.After
 import org.junit.Before
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -72,20 +80,22 @@ class WalkthroughTest {
         File(ctx.filesDir, "shots/$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
     private fun enableDemo() {
-        tap(R.string.tab_more); tap(R.string.settings_title); tap(R.string.demo_toggle); rule.onNodeWithText(str(R.string.demo_toggle)).assertIsDisplayed()
-        tap(R.string.tab_home)
+        scenario!!.onActivity { activity ->
+            ViewModelProvider(activity)[AppViewModel::class.java].setSettings { it.copy(demoMode = true) }
+        }
+        rule.waitForIdle()
     }
-    private fun sendLandmarkSos(life: Boolean = false) {
-        tap(R.string.home_sos)
+    private fun sendLandmarkAid(life: Boolean = false) {
+        tap(R.string.aid_title)
         tap(R.string.cat_water)
         if (life) tap(R.string.urg_life)
-        shot("sos-1-need"); tap(R.string.next)
+        shot("aid-1-need"); tap(R.string.next)
         tap(R.string.loc_landmark)
         rule.onNode(hasSetTextAction()).performTextInput("قرب مدرسة الأمل، الحي القديم")
-        shot("sos-2-where"); tap(R.string.next)
-        shot("sos-3-more"); tap(R.string.next)
-        see(R.string.sos_step_review); shot("sos-4-review")
-        tap(R.string.sos_send)
+        shot("aid-2-where"); tap(R.string.next)
+        shot("aid-3-more"); tap(R.string.next)
+        see(R.string.sos_step_review); shot("aid-4-review")
+        tap(R.string.aid_send)
     }
 
     @Test fun home_shows_the_emergency_action_first() {
@@ -93,8 +103,8 @@ class WalkthroughTest {
         shot("home")
     }
 
-    @Test fun sos_flow_stores_the_request_and_never_claims_delivery() {
-        sendLandmarkSos()
+    @Test fun aid_form_stores_the_request_and_never_claims_delivery() {
+        sendLandmarkAid()
         see(R.string.hl_stored)
         see(R.string.step_created)
         // Nothing beyond "stored on this phone" may be claimed.
@@ -104,7 +114,7 @@ class WalkthroughTest {
     }
 
     @Test fun draft_survives_leaving_the_form() {
-        tap(R.string.home_sos); tap(R.string.cat_food); tap(R.string.next)
+        tap(R.string.aid_title); tap(R.string.cat_food); tap(R.string.next)
         tap(R.string.sos_keep_draft)
         see(R.string.draft_title); shot("home-draft")
         tap(R.string.draft_continue); see(R.string.sos_step_where)
@@ -112,7 +122,7 @@ class WalkthroughTest {
 
     @Test fun demo_timeline_orders_by_proof_not_arrival() {
         enableDemo(); see(R.string.demo_title)
-        sendLandmarkSos(life = true)
+        sendLandmarkAid(life = true)
         tap(R.string.demo_advance)                     // platform receipt
         see(R.string.hl_platform)
         tap(R.string.demo_advance); see(R.string.hl_rescue_claim)   // a local claim is provisional
@@ -124,7 +134,7 @@ class WalkthroughTest {
     }
 
     @Test fun withdrawal_stays_requested_until_closure() {
-        enableDemo(); sendLandmarkSos()
+        enableDemo(); sendLandmarkAid()
         tap(R.string.req_withdraw); seeDialog(R.string.wd_title)
         tap(R.string.wd_confirm)
         see(R.string.req_withdrawal_title); shot("request-withdrawal-pending")
@@ -134,13 +144,13 @@ class WalkthroughTest {
         tap(R.string.tab_relay); see(R.string.relay_toggle); shot("relay-off")
         tap(R.string.relay_toggle); rule.waitForIdle()
         see(R.string.relay_state_on); shot("relay-on")
-        tap(R.string.delivery_open); see(R.string.delivery_title); shot("delivery")
+        tap(R.string.delivery_open); see(R.string.delivery_intro); shot("delivery")
     }
 
-    @Test fun pairing_requires_a_visible_code_match() {
-        enableDemo(); tap(R.string.tab_relay); tap(R.string.relay_toggle)
-        tap(R.string.relay_pair); see(R.string.pair_code_label); see(R.string.pair_match); shot("pairing")
-        tap(R.string.pair_no_match); see(R.string.relay_toggle)
+    @Test fun relay_has_no_pairing_action() {
+        tap(R.string.tab_relay); tap(R.string.relay_toggle)
+        see(R.string.relay_state_on)
+        node(R.string.relay_pair).assertDoesNotExist()
     }
 
     @Test fun sms_layer_is_off_until_consent_and_number() {
@@ -148,17 +158,6 @@ class WalkthroughTest {
         see(R.string.block_no_consent)
         tap(R.string.sms_consent); rule.onAllNodesWithText(str(R.string.sms_number)).onFirst().assertIsDisplayed()
         shot("delivery-sms")
-    }
-
-    @Test fun gateway_role_needs_relay_and_consent_and_can_always_stop() {
-        enableDemo(); tap(R.string.tab_relay); tap(R.string.relay_toggle)
-        tap(R.string.tab_more); tap(R.string.gw_title); see(R.string.gw_cost_title); shot("gateway-consent")
-        tap(R.string.gw_accept); see(R.string.gw_active_title); see(R.string.gw_stop); shot("gateway-active")
-        tap(R.string.gw_stop); see(R.string.gw_accept)
-    }
-
-    @Test fun sms_ingress_shows_counts_only() {
-        enableDemo(); tap(R.string.tab_more); tap(R.string.ing_title); see(R.string.ing_no_content); shot("sms-ingress")
     }
 
     @Test fun rescue_unlock_inbox_claim_and_sealed_request() {
@@ -190,19 +189,47 @@ class WalkthroughTest {
         see(R.string.msg_pin_wrong); shot("rescue-wrong-pin")
     }
 
-    @Test fun more_settings_emergency_and_about() {
+    @Test fun more_and_settings_only_show_remaining_entries() {
         tap(R.string.tab_more); shot("more")
-        tap(R.string.emergency_title); see(R.string.em_disclaimer); shot("emergency")
-        back()
+        node(R.string.more_roles).assertDoesNotExist()
+        node(R.string.about_title).assertDoesNotExist()
+        node(R.string.emergency_title).assertDoesNotExist()
         tap(R.string.settings_title); shot("settings")
-        back()
-        tap(R.string.about_title); shot("about")
+        node(R.string.erase).assertDoesNotExist()
+        node(R.string.demo_toggle).assertDoesNotExist()
+        tap(R.string.tab_home)
+        tap(R.string.home_emergency_numbers); see(R.string.em_disclaimer); shot("emergency")
     }
 
-    @Test fun erase_removes_everything() {
-        sendLandmarkSos(); tap(R.string.tab_more); tap(R.string.settings_title)
-        tap(R.string.erase); seeDialog(R.string.erase_title)
-        rule.onAllNodesWithText(str(R.string.erase)).onLast().performClick(); rule.waitForIdle()
-        see(R.string.home_none_title)
+    @Test fun sos_requires_a_hold_and_keeps_the_aid_draft() {
+        tap(R.string.aid_title); tap(R.string.cat_food); tap(R.string.next)
+        tap(R.string.sos_keep_draft)
+
+        val sos = node(R.string.home_sos)
+        sos.performScrollTo()
+        sos.performTouchInput { click() }
+        node(R.string.sos_title).assertDoesNotExist()
+        sos.performTouchInput { longClick(durationMillis = 1_000) }
+        node(R.string.sos_title).assertDoesNotExist()
+        sos.performTouchInput { down(center) }
+        rule.waitUntil(6_000) { exists(R.string.sos_title) }
+        rule.onRoot().performTouchInput { up() }
+
+        see(R.string.sos_title)
+        see(R.string.step_created)
+        assertEquals(1, Persistence(ctx).loadRequests().count { it.kind == RequestKind.SOS })
+        tap(R.string.tab_requests); see(R.string.sos_title)
+        tap(R.string.tab_home); tap(R.string.draft_continue); see(R.string.sos_step_where)
+    }
+
+    @Test fun sos_is_recorded_when_location_is_unavailable() {
+        scenario!!.onActivity { activity ->
+            ViewModelProvider(activity)[AppViewModel::class.java].sendSos(location = null)
+        }
+        val request = Persistence(ctx).loadRequests().single()
+        assertEquals(RequestKind.SOS, request.kind)
+        assertEquals(LocationSource.UNKNOWN, request.locationSource)
+        assertNull(request.lat)
+        assertNull(request.lon)
     }
 }
