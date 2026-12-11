@@ -3,18 +3,24 @@
 import base64
 from datetime import datetime
 from decimal import Decimal
+import re
 from typing import Annotated, Any, Generic, TypeVar
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer
 
 T = TypeVar("T")
+_BASE64URL_RE = re.compile(r"^[A-Za-z0-9_-]*={0,2}$")
 
 
 def _decode_base64url(value: Any) -> bytes:
-    """Accept raw bytes or base64/base64url strings (padded or unpadded)."""
+    """Accept raw bytes or strict base64url strings (padded or unpadded)."""
     if isinstance(value, (bytes, bytearray)):
         return bytes(value)
     if isinstance(value, str):
+        if value == "":
+            return b""
+        if not _BASE64URL_RE.fullmatch(value) or len(value.rstrip("=")) % 4 == 1:
+            raise ValueError("Invalid base64url-encoded binary payload")
         padded = value + "=" * (-len(value) % 4)
         try:
             return base64.urlsafe_b64decode(padded.encode("ascii"))

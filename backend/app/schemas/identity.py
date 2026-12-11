@@ -1,6 +1,7 @@
 """Identity Pydantic v2 schemas: User, Role, UserRole, and EnrollmentInvitation."""
 
 from datetime import datetime
+from typing import Literal
 import uuid
 
 from pydantic import EmailStr, Field
@@ -102,3 +103,20 @@ class EnrollRequest(StrictInputSchema):
     password: str = Field(min_length=8, max_length=72)
     full_name: str = Field(min_length=1, max_length=200)
     phone: PhoneStr | None = None
+
+
+class LoginRequest(StrictInputSchema):
+    """Email/password authentication request for POST /session/login."""
+
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+class LoginResponse(ORMReadSchema):
+    """Authenticated bearer token session response."""
+
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_at: datetime
+    session_id: uuid.UUID
+    user: UserRead

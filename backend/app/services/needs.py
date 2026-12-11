@@ -10,13 +10,15 @@ from app.crud.base import check_version, get_or_404, transaction
 from app.database.base import utc_now
 from app.models.beneficiary import Beneficiary
 from app.models.enums import (
+    AllocationStatus,
+    LotEligibilityStatus,
     NeedFulfillmentStatus,
     NeedSubjectType,
     NeedVerificationStatus,
 )
 from app.models.geography import Assessment, Incident, Region
 from app.models.identity import User
-from app.models.inventory import Item
+from app.models.inventory import Allocation, Item, Lot, LotBalance
 from app.models.need import Need, NeedRevision
 from app.models.organization import Organization
 from app.models.report import Report
@@ -54,7 +56,53 @@ def recompute_fulfillment(need: Need) -> None:
         need.fulfillment_status = NeedFulfillmentStatus.OPEN
 
 
-def create_need(db: Session, payload: NeedCreate) -> Need:
+def recompute_reconciliation_hold(db: Session, need: Need) -> None:
+    """Recompute Need.reconciliation_hold from commitment totals, status, and active lot eligibility."""
+    db.flush()
+    over_target = (
+        need.required_quantity is not None
+        and (
+            need.confirmed_quantity + need.allocated_quantity + need.pledged_quantity
+            > need.required_quantity
+        )
+    )
+    rejected_with_commitments = (
+        need.verification_status == NeedVerificationStatus.REJECTED
+        and (need.allocated_quantity > 0 or need.pledged_quantity > 0)
+    )
+    today = utc_now().date()
+    ineligible_alloc_id = db.scalars(
+        select(Allocation.id)
+        .join(LotBalance, Allocation.lot_balance_id == LotBalance.id)
+        .join(Lot, LotBalance.lot_id == Lot.id)
+        .where(
+            Allocation.need_id == need.id,
+            Allocation.status.in_(
+                [
+                    AllocationStatus.RESERVED,
+                    AllocationStatus.DISPATCHED,
+                    AllocationStatus.PARTIALLY_CONFIRMED,
+                ]
+            ),
+            (
+                (Lot.eligibility_status != LotEligibilityStatus.ELIGIBLE)
+                | (Lot.expiry_date.is_not(None) & (Lot.expiry_date < today))
+            ),
+        )
+        .limit(1)
+    ).first()
+    need.reconciliation_hold = bool(
+        over_target or rejected_with_commitments or ineligible_alloc_id is not None
+    )
+
+
+def create_need(
+    db: Session,
+    payload: NeedCreate,
+    *,
+    owner_user_id: uuid.UUID | None = None,
+    owner_organization_id: uuid.UUID | None = None,
+) -> Need:
     """Create a Need after validating incident, region, subject, report, and item links."""
     get_or_404(db, Incident, payload.incident_id, "Incident")
     get_or_404(db, Region, payload.region_id, "Region")
@@ -76,12 +124,17 @@ def create_need(db: Session, payload: NeedCreate) -> Need:
         get_or_404(db, Assessment, payload.assessment_id, "Assessment")
     if payload.item_id is not None:
         get_or_404(db, Item, payload.item_id, "Item")
-    if payload.owner_user_id is not None:
-        get_or_404(db, User, payload.owner_user_id, "User")
-    if payload.owner_organization_id is not None:
-        get_or_404(db, Organization, payload.owner_organization_id, "Organization")
+    data = payload.model_dump()
+    if owner_user_id is not None and data.get("owner_user_id") is None:
+        data["owner_user_id"] = owner_user_id
+    if owner_organization_id is not None:
+        data["owner_organization_id"] = owner_organization_id
+    if data.get("owner_user_id") is not None:
+        get_or_404(db, User, data["owner_user_id"], "User")
+    if data.get("owner_organization_id") is not None:
+        get_or_404(db, Organization, data["owner_organization_id"], "Organization")
 
-    need = Need(**payload.model_dump())
+    need = Need(**data)
     with transaction(db):
         db.add(need)
         db.flush()
@@ -92,12 +145,19 @@ def create_need(db: Session, payload: NeedCreate) -> Need:
             entity_domain="need",
             entity_id=need.id,
             organization_id=need.owner_organization_id,
+            actor_user_id=owner_user_id,
         )
     db.refresh(need)
     return need
 
 
-def add_revision(db: Session, need_id: uuid.UUID, payload: NeedRevisionCreate) -> NeedRevision:
+def add_revision(
+    db: Session,
+    need_id: uuid.UUID,
+    payload: NeedRevisionCreate,
+    *,
+    actor_user_id: uuid.UUID | None = None,
+) -> NeedRevision:
     """Append a NeedRevision and atomically reconcile Need state and hold flags."""
     with transaction(db):
         need = db.scalars(select(Need).where(Need.id == need_id).with_for_update()).first()
@@ -121,21 +181,13 @@ def add_revision(db: Session, need_id: uuid.UUID, payload: NeedRevisionCreate) -
         need.verification_status = payload.verification_status
         need.override_reason = payload.rationale
 
-        if payload.verification_status == NeedVerificationStatus.VERIFIED and need.verified_at is None:
-            need.verified_at = utc_now()
+        if payload.verification_status == NeedVerificationStatus.VERIFIED:
+            if need.verified_at is None:
+                need.verified_at = utc_now()
+            if actor_user_id is not None:
+                need.verified_by_id = actor_user_id
 
-        if (
-            payload.target_quantity is not None
-            and need.confirmed_quantity + need.allocated_quantity + need.pledged_quantity
-            > payload.target_quantity
-        ):
-            need.reconciliation_hold = True
-        elif (
-            payload.verification_status == NeedVerificationStatus.REJECTED
-            and (need.allocated_quantity > 0 or need.pledged_quantity > 0)
-        ):
-            need.reconciliation_hold = True
-
+        recompute_reconciliation_hold(db, need)
         recompute_fulfillment(need)
 
         revision = NeedRevision(
@@ -146,6 +198,7 @@ def add_revision(db: Session, need_id: uuid.UUID, payload: NeedRevisionCreate) -
             priority=payload.priority,
             verification_status=payload.verification_status,
             rationale=payload.rationale,
+            actor_user_id=actor_user_id,
         )
         db.add(revision)
         db.flush()
@@ -157,6 +210,7 @@ def add_revision(db: Session, need_id: uuid.UUID, payload: NeedRevisionCreate) -
             entity_id=need.id,
             reason=payload.rationale,
             organization_id=need.owner_organization_id,
+            actor_user_id=actor_user_id,
         )
     db.refresh(revision)
     return revision

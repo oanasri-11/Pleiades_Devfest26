@@ -72,6 +72,18 @@ class BusinessRuleError(DomainError):
         )
 
 
+class BadRequestError(DomainError):
+    """Raised when an HTTP request header or parameter is syntactically invalid."""
+
+    def __init__(self, code: str = "BAD_REQUEST", detail: str = "Malformed request") -> None:
+        super().__init__(
+            status_code=400,
+            code=code,
+            detail=detail,
+            retryable=False,
+        )
+
+
 class InvalidCursorError(DomainError):
     """Raised when a pagination cursor is malformed."""
 
@@ -79,6 +91,38 @@ class InvalidCursorError(DomainError):
         super().__init__(
             status_code=400,
             code="INVALID_CURSOR",
+            detail=detail,
+            retryable=False,
+        )
+
+
+class UnauthorizedError(DomainError):
+    """Raised when authentication credentials are missing, invalid, expired, or revoked."""
+
+    def __init__(
+        self,
+        code: str = "UNAUTHORIZED",
+        detail: str = "Authentication credentials were not provided or are invalid",
+    ) -> None:
+        super().__init__(
+            status_code=401,
+            code=code,
+            detail=detail,
+            retryable=False,
+        )
+
+
+class ForbiddenError(DomainError):
+    """Raised when an authenticated actor lacks permission for the requested operation."""
+
+    def __init__(
+        self,
+        code: str = "FORBIDDEN",
+        detail: str = "You do not have permission to perform this action",
+    ) -> None:
+        super().__init__(
+            status_code=403,
+            code=code,
             detail=detail,
             retryable=False,
         )

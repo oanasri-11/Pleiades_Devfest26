@@ -54,6 +54,8 @@ def offer_assignment(
     db: Session,
     mission_id: uuid.UUID,
     payload: AssignmentCreate,
+    *,
+    offered_by_id: uuid.UUID | None = None,
 ) -> Assignment:
     """Offer a mission assignment to an active user."""
     with transaction(db):
@@ -83,6 +85,7 @@ def offer_assignment(
             user_id=user.id,
             role_in_mission=payload.role_in_mission,
             status=AssignmentStatus.OFFERED,
+            offered_by_id=offered_by_id,
             notes=payload.notes,
         )
         db.add(assignment)
@@ -135,6 +138,12 @@ def respond_assignment(
                     code="INVALID_STATE",
                     detail=f"Mission is already '{mission.status.value}'",
                 )
+            user = get_or_404(db, User, assignment.user_id, "User")
+            if not user.is_active:
+                raise BusinessRuleError(
+                    code="USER_INACTIVE",
+                    detail="Inactive user cannot accept an assignment",
+                )
             avail = db.get(Availability, assignment.user_id)
             if (
                 avail is None
@@ -151,10 +160,16 @@ def respond_assignment(
                         Qualification.user_id == assignment.user_id,
                         Qualification.verification_status
                         == CredentialVerificationStatus.VERIFIED,
+                        (Qualification.valid_from.is_(None) | (Qualification.valid_from <= today)),
                         (Qualification.valid_until.is_(None) | (Qualification.valid_until >= today)),
                     )
                 ).all()
             )
+            if not valid_quals:
+                raise BusinessRuleError(
+                    code="VOLUNTEER_UNQUALIFIED",
+                    detail="Volunteer requires at least one verified valid qualification to accept an assignment",
+                )
             assignment.qualification_snapshot = {
                 "availability_refreshed_at": avail.refreshed_at.isoformat(),
                 "qualification_ids": [str(q.id) for q in valid_quals],

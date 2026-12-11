@@ -22,7 +22,7 @@ from app.models.need import Need
 from app.models.volunteer import Assignment
 from app.schemas.delivery import DeliveryCreate, DeliveryReview
 from app.services.audit import record_audit
-from app.services.needs import recompute_fulfillment
+from app.services.needs import recompute_fulfillment, recompute_reconciliation_hold
 
 
 def _outstanding_custody(alloc: Allocation) -> int:
@@ -38,6 +38,8 @@ def create_delivery(
     db: Session,
     mission_id: uuid.UUID,
     payload: DeliveryCreate,
+    *,
+    reported_by_id: uuid.UUID | None = None,
 ) -> Delivery:
     """Submit a field delivery report against dispatched allocations of an in-progress mission."""
     with transaction(db):
@@ -52,6 +54,7 @@ def create_delivery(
                 detail="Deliveries can only be submitted for missions in 'in_progress' status",
             )
 
+        resolved_reporter_id: uuid.UUID | None = reported_by_id
         if payload.assignment_id is not None:
             assignment = get_or_404(db, Assignment, payload.assignment_id, "Assignment")
             if assignment.mission_id != mission.id:
@@ -63,6 +66,19 @@ def create_delivery(
                 raise ConflictError(
                     code="ASSIGNMENT_NOT_ACCEPTED",
                     detail="Delivery assignment must be accepted",
+                )
+            resolved_reporter_id = assignment.user_id
+        else:
+            existing_obs = db.scalars(
+                select(Delivery.id).where(
+                    Delivery.mission_id == mission.id,
+                    Delivery.client_observation_id == payload.client_observation_id,
+                )
+            ).first()
+            if existing_obs is not None:
+                raise ConflictError(
+                    code="DUPLICATE_OBSERVATION",
+                    detail="Delivery client_observation_id already exists for this mission",
                 )
 
         alloc_ids = [line.allocation_id for line in payload.lines]
@@ -100,6 +116,7 @@ def create_delivery(
         delivery = Delivery(
             mission_id=mission.id,
             assignment_id=payload.assignment_id,
+            reported_by_id=resolved_reporter_id,
             client_observation_id=payload.client_observation_id,
             handoff_reference=payload.handoff_reference,
             evidence_type=payload.evidence_type,
@@ -138,6 +155,8 @@ def review_delivery(
     db: Session,
     delivery_id: uuid.UUID,
     payload: DeliveryReview,
+    *,
+    reviewed_by_id: uuid.UUID | None = None,
 ) -> Delivery:
     """Confirm or reject a reported delivery, updating Need, Allocation, and Custody Ledger on confirmation."""
     now = utc_now()
@@ -163,6 +182,7 @@ def review_delivery(
         op_id = uuid.uuid4()
         if payload.review_status == DeliveryReviewStatus.REJECTED:
             delivery.review_status = DeliveryReviewStatus.REJECTED
+            delivery.reviewed_by_id = reviewed_by_id
             delivery.reviewed_at = now
             delivery.review_reason = payload.reason
             record_audit(
@@ -174,6 +194,7 @@ def review_delivery(
                 reason=payload.reason,
                 operation_id=op_id,
                 organization_id=mission.organization_id,
+                actor_user_id=reviewed_by_id,
             )
         else:
             if not payload.lines:
@@ -275,6 +296,7 @@ def review_delivery(
                     need = needs[alloc.need_id]
                     need.confirmed_quantity += qty
                     need.allocated_quantity = max(0, need.allocated_quantity - qty)
+                    recompute_reconciliation_hold(db, need)
                     recompute_fulfillment(need)
 
                     bal = balances[alloc.lot_balance_id]
@@ -290,6 +312,7 @@ def review_delivery(
                             line_number=line_num,
                             allocation_id=alloc.id,
                             delivery_id=delivery.id,
+                            recorded_by_id=reviewed_by_id,
                             reason=payload.reason,
                             occurred_at=now,
                         )
@@ -297,6 +320,7 @@ def review_delivery(
                     line_num += 1
 
             delivery.review_status = DeliveryReviewStatus.VERIFIED
+            delivery.reviewed_by_id = reviewed_by_id
             delivery.reviewed_at = now
             delivery.review_reason = payload.reason
             record_audit(
@@ -308,6 +332,7 @@ def review_delivery(
                 reason=payload.reason,
                 operation_id=op_id,
                 organization_id=mission.organization_id,
+                actor_user_id=reviewed_by_id,
             )
 
     return db.scalars(

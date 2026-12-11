@@ -8,7 +8,11 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.errors import BusinessRuleError, NotFoundError
 from app.crud.base import create_record, get_or_404, paginate, update_record
 from app.models.donation import CollectionPoint, PledgeGroup, Receipt
-from app.models.enums import CollectionPointStatus, PledgeStatus
+from app.models.enums import (
+    CollectionPointStatus,
+    OrganizationVerificationStatus,
+    PledgeStatus,
+)
 from app.models.geography import Region
 from app.models.inventory import StockLocation
 from app.models.organization import Organization
@@ -29,7 +33,12 @@ def _validate_stock_location_for_org(
 
 
 def create_collection_point(db: Session, payload: CollectionPointCreate) -> CollectionPoint:
-    get_or_404(db, Organization, payload.organization_id, "Organization")
+    org = get_or_404(db, Organization, payload.organization_id, "Organization")
+    if not org.is_active or org.verification_status != OrganizationVerificationStatus.VERIFIED:
+        raise BusinessRuleError(
+            code="ORG_NOT_VERIFIED",
+            detail="Organization must be active and verified",
+        )
     get_or_404(db, Region, payload.region_id, "Region")
     if payload.stock_location_id is not None:
         _validate_stock_location_for_org(db, payload.stock_location_id, payload.organization_id)
@@ -47,6 +56,7 @@ def list_collection_points(
     region_id: uuid.UUID | None = None,
     status: CollectionPointStatus | None = None,
     is_verified: bool | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[CollectionPoint], str | None]:
@@ -59,6 +69,8 @@ def list_collection_points(
         stmt = stmt.where(CollectionPoint.status == status)
     if is_verified is not None:
         stmt = stmt.where(CollectionPoint.is_verified == is_verified)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, CollectionPoint.id, cursor=cursor, limit=limit)
 
 
@@ -112,6 +124,7 @@ def list_pledge_groups(
     collection_point_id: uuid.UUID | None = None,
     item_id: uuid.UUID | None = None,
     status: PledgeStatus | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[PledgeGroup], str | None]:
@@ -122,6 +135,8 @@ def list_pledge_groups(
         stmt = stmt.where(PledgeGroup.item_id == item_id)
     if status is not None:
         stmt = stmt.where(PledgeGroup.status == status)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, PledgeGroup.id, cursor=cursor, limit=limit)
 
 
@@ -135,6 +150,7 @@ def list_receipts(
     collection_point_id: uuid.UUID | None = None,
     pledge_group_id: uuid.UUID | None = None,
     item_id: uuid.UUID | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[Receipt], str | None]:
@@ -145,4 +161,6 @@ def list_receipts(
         stmt = stmt.where(Receipt.pledge_group_id == pledge_group_id)
     if item_id is not None:
         stmt = stmt.where(Receipt.item_id == item_id)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, Receipt.id, cursor=cursor, limit=limit)

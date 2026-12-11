@@ -12,6 +12,7 @@ from app.models.enums import (
     AllocationStatus,
     CustodyDisposition,
     InventoryMovementType,
+    ItemCondition,
     LotEligibilityStatus,
     MissionStatus,
     NeedFulfillmentStatus,
@@ -28,7 +29,7 @@ from app.schemas.inventory import (
     StockAdjustmentCreate,
 )
 from app.services.audit import record_audit
-from app.services.needs import uncovered_quantity
+from app.services.needs import recompute_reconciliation_hold, uncovered_quantity
 
 
 def _ensure_lot_eligible(lot: Lot) -> None:
@@ -44,7 +45,12 @@ def _ensure_lot_eligible(lot: Lot) -> None:
         )
 
 
-def adjust_stock(db: Session, payload: StockAdjustmentCreate) -> LotBalance:
+def adjust_stock(
+    db: Session,
+    payload: StockAdjustmentCreate,
+    *,
+    recorded_by_id: uuid.UUID | None = None,
+) -> LotBalance:
     """Apply a positive or negative on-hand adjustment and record an InventoryMovement."""
     now = utc_now()
     with transaction(db):
@@ -82,6 +88,7 @@ def adjust_stock(db: Session, payload: StockAdjustmentCreate) -> LotBalance:
                 destination_custody=dst,
                 operation_id=op_id,
                 line_number=1,
+                recorded_by_id=recorded_by_id,
                 reason=payload.reason,
                 occurred_at=now,
             )
@@ -101,50 +108,76 @@ def adjust_stock(db: Session, payload: StockAdjustmentCreate) -> LotBalance:
 
 
 def update_lot(db: Session, lot_id: uuid.UUID, payload: LotUpdate) -> Lot:
-    """Update lot metadata and flag reconciliation holds on needs if lot becomes ineligible."""
+    """Update lot metadata and flag or clear reconciliation holds on affected needs."""
     with transaction(db):
         lot = db.scalars(select(Lot).where(Lot.id == lot_id).with_for_update()).first()
         if lot is None:
             raise NotFoundError("Lot")
-        prev_eligibility = lot.eligibility_status
         data = payload.model_dump(exclude_unset=True)
         apply_update(lot, data)
 
-        if (
-            lot.eligibility_status != LotEligibilityStatus.ELIGIBLE
-            and prev_eligibility == LotEligibilityStatus.ELIGIBLE
-        ):
-            balance_ids = list(
-                db.scalars(select(LotBalance.id).where(LotBalance.lot_id == lot.id)).all()
+        today = utc_now().date()
+        is_expired_date = lot.expiry_date is not None and lot.expiry_date < today
+        is_unsafe_cond = lot.condition in (
+            ItemCondition.DAMAGED,
+            ItemCondition.QUARANTINED,
+            ItemCondition.EXPIRED,
+        )
+        if (is_expired_date or is_unsafe_cond) and data.get(
+            "eligibility_status"
+        ) == LotEligibilityStatus.ELIGIBLE:
+            raise BusinessRuleError(
+                code="LOT_INELIGIBLE_STATE",
+                detail="Expired or unsafe lot cannot be marked eligible",
             )
-            if balance_ids:
-                affected_need_ids = sorted(
-                    set(
-                        db.scalars(
-                            select(Allocation.need_id).where(
-                                Allocation.lot_balance_id.in_(balance_ids),
-                                Allocation.status.in_(
-                                    [
-                                        AllocationStatus.RESERVED,
-                                        AllocationStatus.DISPATCHED,
-                                        AllocationStatus.PARTIALLY_CONFIRMED,
-                                    ]
-                                ),
-                            )
-                        ).all()
-                    )
+        if (
+            is_expired_date
+            and "eligibility_status" not in data
+            and lot.eligibility_status == LotEligibilityStatus.ELIGIBLE
+        ):
+            lot.eligibility_status = LotEligibilityStatus.EXPIRED
+        elif (
+            is_unsafe_cond
+            and "eligibility_status" not in data
+            and lot.eligibility_status == LotEligibilityStatus.ELIGIBLE
+        ):
+            lot.eligibility_status = (
+                LotEligibilityStatus.EXPIRED
+                if lot.condition == ItemCondition.EXPIRED
+                else LotEligibilityStatus.QUARANTINED
+            )
+
+        balance_ids = list(
+            db.scalars(select(LotBalance.id).where(LotBalance.lot_id == lot.id)).all()
+        )
+        if balance_ids:
+            affected_need_ids = sorted(
+                set(
+                    db.scalars(
+                        select(Allocation.need_id).where(
+                            Allocation.lot_balance_id.in_(balance_ids),
+                            Allocation.status.in_(
+                                [
+                                    AllocationStatus.RESERVED,
+                                    AllocationStatus.DISPATCHED,
+                                    AllocationStatus.PARTIALLY_CONFIRMED,
+                                ]
+                            ),
+                        )
+                    ).all()
                 )
-                if affected_need_ids:
-                    needs = list(
-                        db.scalars(
-                            select(Need)
-                            .where(Need.id.in_(affected_need_ids))
-                            .order_by(Need.id.asc())
-                            .with_for_update()
-                        ).all()
-                    )
-                    for need in needs:
-                        need.reconciliation_hold = True
+            )
+            if affected_need_ids:
+                needs = list(
+                    db.scalars(
+                        select(Need)
+                        .where(Need.id.in_(affected_need_ids))
+                        .order_by(Need.id.asc())
+                        .with_for_update()
+                    ).all()
+                )
+                for need in needs:
+                    recompute_reconciliation_hold(db, need)
 
         record_audit(
             db,
@@ -161,6 +194,8 @@ def reserve_allocation(
     db: Session,
     mission_id: uuid.UUID,
     payload: AllocationCreate,
+    *,
+    allocated_by_id: uuid.UUID | None = None,
 ) -> Allocation:
     """Reserve eligible lot stock for a mission and need in one atomic transaction."""
     now = utc_now()
@@ -258,6 +293,7 @@ def reserve_allocation(
             lot_balance_id=balance.id,
             reserved_quantity=payload.quantity,
             status=AllocationStatus.RESERVED,
+            allocated_by_id=allocated_by_id,
         )
         db.add(allocation)
         db.flush()
@@ -274,6 +310,7 @@ def reserve_allocation(
                 operation_id=op_id,
                 line_number=1,
                 allocation_id=allocation.id,
+                recorded_by_id=allocated_by_id,
                 reason=f"Reserve allocation for mission {mission.id}",
                 occurred_at=now,
             )
@@ -295,6 +332,8 @@ def release_allocation(
     db: Session,
     allocation_id: uuid.UUID,
     payload: AllocationQuantityAction,
+    *,
+    recorded_by_id: uuid.UUID | None = None,
 ) -> Allocation:
     """Release undispatched reserved units on an allocation back to warehouse availability."""
     now = utc_now()
@@ -336,6 +375,7 @@ def release_allocation(
             and allocation.released_quantity >= allocation.reserved_quantity
         ):
             allocation.status = AllocationStatus.RELEASED
+        recompute_reconciliation_hold(db, need)
 
         op_id = uuid.uuid4()
         db.add(
@@ -349,6 +389,7 @@ def release_allocation(
                 operation_id=op_id,
                 line_number=1,
                 allocation_id=allocation.id,
+                recorded_by_id=recorded_by_id,
                 reason=payload.reason,
                 occurred_at=now,
             )
@@ -371,6 +412,8 @@ def dispatch_allocation(
     db: Session,
     allocation_id: uuid.UUID,
     payload: AllocationQuantityAction,
+    *,
+    recorded_by_id: uuid.UUID | None = None,
 ) -> Allocation:
     """Issue reserved stock from warehouse into mission custody."""
     now = utc_now()
@@ -442,6 +485,7 @@ def dispatch_allocation(
                 operation_id=op_id,
                 line_number=1,
                 allocation_id=allocation.id,
+                recorded_by_id=recorded_by_id,
                 reason=payload.reason,
                 occurred_at=now,
             )
@@ -464,6 +508,8 @@ def dispose_allocation_custody(
     db: Session,
     allocation_id: uuid.UUID,
     payload: AllocationCustodyDisposition,
+    *,
+    recorded_by_id: uuid.UUID | None = None,
 ) -> Allocation:
     """Account for returned or lost dispatched mission custody and release need commitment."""
     now = utc_now()
@@ -512,6 +558,7 @@ def dispose_allocation_custody(
                     operation_id=op_id,
                     line_number=1,
                     allocation_id=allocation.id,
+                    recorded_by_id=recorded_by_id,
                     reason=payload.reason,
                     occurred_at=now,
                 )
@@ -529,6 +576,7 @@ def dispose_allocation_custody(
                     operation_id=op_id,
                     line_number=1,
                     allocation_id=allocation.id,
+                    recorded_by_id=recorded_by_id,
                     reason=payload.reason,
                     occurred_at=now,
                 )
@@ -550,6 +598,7 @@ def dispose_allocation_custody(
                 if allocation.confirmed_quantity > 0
                 else AllocationStatus.RELEASED
             )
+        recompute_reconciliation_hold(db, need)
 
         record_audit(
             db,

@@ -17,9 +17,12 @@ def record_audit(
     reason: str | None = None,
     operation_id: uuid.UUID | None = None,
     organization_id: uuid.UUID | None = None,
+    actor_user_id: uuid.UUID | None = None,
 ) -> AuditEvent:
     """Append an AuditEvent to the current uncommitted transaction."""
+    resolved_actor = actor_user_id if actor_user_id is not None else db.info.get("actor_user_id")
     event = AuditEvent(
+        actor_user_id=resolved_actor,
         operation_id=operation_id or uuid.uuid4(),
         organization_id=organization_id,
         action=action,

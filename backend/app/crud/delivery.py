@@ -31,6 +31,7 @@ def list_deliveries(
     *,
     mission_id: uuid.UUID | None = None,
     review_status: DeliveryReviewStatus | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[Delivery], str | None]:
@@ -39,10 +40,17 @@ def list_deliveries(
         stmt = stmt.where(Delivery.mission_id == mission_id)
     if review_status is not None:
         stmt = stmt.where(Delivery.review_status == review_status)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, Delivery.id, cursor=cursor, limit=limit)
 
 
-def create_feedback(db: Session, payload: FeedbackCreate) -> Feedback:
+def create_feedback(
+    db: Session,
+    payload: FeedbackCreate,
+    *,
+    submitted_by_user_id: uuid.UUID | None = None,
+) -> Feedback:
     get_or_404(db, Incident, payload.incident_id, "Incident")
     if payload.mission_id is not None:
         mission = get_or_404(db, Mission, payload.mission_id, "Mission")
@@ -64,7 +72,10 @@ def create_feedback(db: Session, payload: FeedbackCreate) -> Feedback:
                 code="MISSION_MISMATCH",
                 detail="Delivery does not belong to the specified mission",
             )
-    return create_record(db, Feedback, payload.model_dump())
+    data = payload.model_dump()
+    if submitted_by_user_id is not None:
+        data["submitted_by_user_id"] = submitted_by_user_id
+    return create_record(db, Feedback, data)
 
 
 def get_feedback(db: Session, feedback_id: uuid.UUID) -> Feedback:
@@ -76,6 +87,7 @@ def list_feedback(
     *,
     incident_id: uuid.UUID | None = None,
     mission_id: uuid.UUID | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[Feedback], str | None]:
@@ -84,4 +96,6 @@ def list_feedback(
         stmt = stmt.where(Feedback.incident_id == incident_id)
     if mission_id is not None:
         stmt = stmt.where(Feedback.mission_id == mission_id)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, Feedback.id, cursor=cursor, limit=limit)

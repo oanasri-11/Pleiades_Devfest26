@@ -71,10 +71,16 @@ def delete_role(db: Session, role_id: uuid.UUID) -> None:
     delete_record(db, role)
 
 
-def assign_user_role(db: Session, user_id: uuid.UUID, role_id: uuid.UUID) -> UserRole:
+def assign_user_role(
+    db: Session,
+    user_id: uuid.UUID,
+    role_id: uuid.UUID,
+    *,
+    assigned_by_id: uuid.UUID | None = None,
+) -> UserRole:
     get_user(db, user_id)
     get_role(db, role_id)
-    assignment = UserRole(user_id=user_id, role_id=role_id)
+    assignment = UserRole(user_id=user_id, role_id=role_id, assigned_by_id=assigned_by_id)
     with transaction(db):
         db.add(assignment)
     db.refresh(assignment)
@@ -104,10 +110,13 @@ def list_invitations(
     db: Session,
     *,
     organization_id: uuid.UUID | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[EnrollmentInvitation], str | None]:
     stmt = select(EnrollmentInvitation)
     if organization_id is not None:
         stmt = stmt.where(EnrollmentInvitation.organization_id == organization_id)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, EnrollmentInvitation.id, cursor=cursor, limit=limit)

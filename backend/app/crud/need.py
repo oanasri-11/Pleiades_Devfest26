@@ -30,6 +30,7 @@ def list_needs(
     verification_status: NeedVerificationStatus | None = None,
     fulfillment_status: NeedFulfillmentStatus | None = None,
     reconciliation_hold: bool | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[Need], str | None]:
@@ -50,6 +51,8 @@ def list_needs(
         stmt = stmt.where(Need.fulfillment_status == fulfillment_status)
     if reconciliation_hold is not None:
         stmt = stmt.where(Need.reconciliation_hold == reconciliation_hold)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, Need.id, cursor=cursor, limit=limit)
 
 

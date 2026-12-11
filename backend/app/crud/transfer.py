@@ -29,6 +29,7 @@ def list_transfers(
     origin_organization_id: uuid.UUID | None = None,
     destination_organization_id: uuid.UUID | None = None,
     status: TransferStatus | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[Transfer], str | None]:
@@ -39,4 +40,6 @@ def list_transfers(
         stmt = stmt.where(Transfer.destination_organization_id == destination_organization_id)
     if status is not None:
         stmt = stmt.where(Transfer.status == status)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, Transfer.id, cursor=cursor, limit=limit)

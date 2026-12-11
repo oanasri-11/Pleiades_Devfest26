@@ -37,6 +37,8 @@ def duplicate_candidates(db: Session, beneficiary_id: uuid.UUID) -> list[Duplica
     )
     if target.region_id is not None:
         stmt = stmt.where(Beneficiary.region_id == target.region_id)
+    if target.organization_id is not None:
+        stmt = stmt.where(Beneficiary.organization_id == target.organization_id)
 
     candidates = list(db.scalars(stmt).all())
     results: list[DuplicateCandidateRead] = []
@@ -50,10 +52,15 @@ def duplicate_candidates(db: Session, beneficiary_id: uuid.UUID) -> list[Duplica
     return results
 
 
-def create_identity_link(db: Session, payload: IdentityLinkCreate) -> IdentityLink:
+def create_identity_link(
+    db: Session,
+    payload: IdentityLinkCreate,
+    *,
+    reviewer_user_id: uuid.UUID | None = None,
+) -> IdentityLink:
     """Record an audited candidate, link, merge, or reversal without altering beneficiary rows."""
     with transaction(db):
-        get_or_404(db, Beneficiary, payload.source_beneficiary_id, "SourceBeneficiary")
+        src = get_or_404(db, Beneficiary, payload.source_beneficiary_id, "SourceBeneficiary")
         get_or_404(db, Beneficiary, payload.target_beneficiary_id, "TargetBeneficiary")
 
         if payload.link_type == IdentityLinkType.REVERSAL:
@@ -79,7 +86,10 @@ def create_identity_link(db: Session, payload: IdentityLinkCreate) -> IdentityLi
                     detail="Target identity link has already been reversed",
                 )
 
-        link = IdentityLink(**payload.model_dump())
+        link = IdentityLink(
+            **payload.model_dump(),
+            reviewer_user_id=reviewer_user_id,
+        )
         db.add(link)
         db.flush()
         record_audit(
@@ -89,6 +99,8 @@ def create_identity_link(db: Session, payload: IdentityLinkCreate) -> IdentityLi
             entity_domain="beneficiary",
             entity_id=link.id,
             reason=payload.reason,
+            organization_id=src.organization_id,
+            actor_user_id=reviewer_user_id,
         )
     db.refresh(link)
     return link

@@ -10,6 +10,7 @@ from app.crud.base import create_record, get_or_404, paginate, update_record
 from app.models.beneficiary import Beneficiary, IdentityLink
 from app.models.enums import BeneficiaryType, IdentityLinkType
 from app.models.geography import Region
+from app.models.organization import Organization
 from app.schemas.beneficiary import BeneficiaryCreate, BeneficiaryUpdate
 
 
@@ -27,12 +28,58 @@ def _normalize_phone(phone: str | None) -> str | None:
     return digits or None
 
 
-def create_beneficiary(db: Session, payload: BeneficiaryCreate) -> Beneficiary:
+def _validate_household_target(
+    db: Session,
+    household_id: uuid.UUID,
+    *,
+    self_id: uuid.UUID | None = None,
+) -> None:
+    if self_id is not None and household_id == self_id:
+        raise BusinessRuleError(
+            code="INVALID_HOUSEHOLD",
+            detail="Beneficiary cannot reference itself as household",
+        )
+    target = get_or_404(db, Beneficiary, household_id, "Household")
+    if target.beneficiary_type != BeneficiaryType.HOUSEHOLD:
+        raise BusinessRuleError(
+            code="INVALID_HOUSEHOLD_TYPE",
+            detail="household_id must reference a household beneficiary",
+        )
+    if self_id is not None:
+        visited: set[uuid.UUID] = {self_id}
+        curr: Beneficiary | None = target
+        while curr is not None:
+            if curr.id in visited:
+                raise BusinessRuleError(
+                    code="CYCLIC_HOUSEHOLD",
+                    detail="Household hierarchy cannot contain cycles",
+                )
+            visited.add(curr.id)
+            curr = (
+                db.get(Beneficiary, curr.household_id)
+                if curr.household_id is not None
+                else None
+            )
+
+
+def create_beneficiary(
+    db: Session,
+    payload: BeneficiaryCreate,
+    *,
+    organization_id: uuid.UUID | None = None,
+    created_by_user_id: uuid.UUID | None = None,
+) -> Beneficiary:
     if payload.region_id is not None:
         get_or_404(db, Region, payload.region_id, "Region")
+    effective_org_id = organization_id if organization_id is not None else payload.organization_id
+    if effective_org_id is not None:
+        get_or_404(db, Organization, effective_org_id, "Organization")
     if payload.household_id is not None:
-        get_or_404(db, Beneficiary, payload.household_id, "Household")
+        _validate_household_target(db, payload.household_id)
     data = payload.model_dump()
+    data["organization_id"] = effective_org_id
+    if created_by_user_id is not None:
+        data["created_by_user_id"] = created_by_user_id
     data["normalized_name"] = _normalize_name(payload.full_name)
     data["normalized_phone"] = _normalize_phone(payload.contact_phone)
     return create_record(db, Beneficiary, data)
@@ -48,6 +95,7 @@ def list_beneficiaries(
     beneficiary_type: BeneficiaryType | None = None,
     region_id: uuid.UUID | None = None,
     is_active: bool | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[Beneficiary], str | None]:
@@ -58,6 +106,8 @@ def list_beneficiaries(
         stmt = stmt.where(Beneficiary.region_id == region_id)
     if is_active is not None:
         stmt = stmt.where(Beneficiary.is_active == is_active)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, Beneficiary.id, cursor=cursor, limit=limit)
 
 
@@ -71,12 +121,7 @@ def update_beneficiary(
     if data.get("region_id") is not None:
         get_or_404(db, Region, data["region_id"], "Region")
     if data.get("household_id") is not None:
-        if data["household_id"] == beneficiary_id:
-            raise BusinessRuleError(
-                code="INVALID_HOUSEHOLD",
-                detail="Beneficiary cannot reference itself as household",
-            )
-        get_or_404(db, Beneficiary, data["household_id"], "Household")
+        _validate_household_target(db, data["household_id"], self_id=beneficiary_id)
     if "full_name" in data:
         data["normalized_name"] = _normalize_name(data["full_name"])
     if "contact_phone" in data:
@@ -93,6 +138,7 @@ def list_identity_links(
     *,
     beneficiary_id: uuid.UUID | None = None,
     link_type: IdentityLinkType | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[IdentityLink], str | None]:
@@ -104,4 +150,6 @@ def list_identity_links(
         )
     if link_type is not None:
         stmt = stmt.where(IdentityLink.link_type == link_type)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, IdentityLink.id, cursor=cursor, limit=limit)

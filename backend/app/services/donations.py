@@ -2,6 +2,7 @@
 
 import base64
 from datetime import timedelta
+import re
 import secrets
 import uuid
 
@@ -37,7 +38,9 @@ from app.schemas.donation import (
     ReceiptCreate,
 )
 from app.services.audit import record_audit
-from app.services.needs import uncovered_quantity
+from app.services.needs import recompute_reconciliation_hold, uncovered_quantity
+
+_OFFER_B64URL_RE = re.compile(r"^[A-Za-z0-9_-]+={0,2}$")
 
 PRIORITY_RANK = {
     NeedPriority.CRITICAL: 0,
@@ -52,6 +55,12 @@ def _encode_offer_ref(region_id: uuid.UUID, item_id: uuid.UUID) -> str:
 
 
 def _decode_offer_ref(offer_ref: str) -> tuple[uuid.UUID, uuid.UUID]:
+    if (
+        not offer_ref
+        or not _OFFER_B64URL_RE.fullmatch(offer_ref)
+        or len(offer_ref.rstrip("=")) % 4 == 1
+    ):
+        raise BusinessRuleError(code="INVALID_OFFER", detail="Invalid offer reference")
     try:
         padded = offer_ref + "=" * (-len(offer_ref) % 4)
         decoded = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
@@ -127,6 +136,7 @@ def expire_due_pledges(
         if remainder > 0 and pledge.need_id in needs_by_id:
             need = needs_by_id[pledge.need_id]
             need.pledged_quantity = max(0, need.pledged_quantity - remainder)
+            recompute_reconciliation_hold(db, need)
         pledge.status = PledgeStatus.EXPIRED
 
     for group in groups:
@@ -272,12 +282,21 @@ def public_statistics(db: Session) -> list[PublicStatisticsRead]:
     ]
 
 
-def create_public_pledge(db: Session, payload: PublicPledgeCreate) -> PublicPledgeCreated:
+def create_public_pledge(
+    db: Session,
+    payload: PublicPledgeCreate,
+    *,
+    donor_user_id: uuid.UUID | None = None,
+) -> PublicPledgeCreated:
     """Resolve an opaque offer_ref to eligible private needs under lock and issue a PledgeGroup."""
     region_id, item_id = _decode_offer_ref(payload.offer_ref)
 
     with transaction(db):
-        cp = db.get(CollectionPoint, payload.collection_point_id)
+        cp = db.scalars(
+            select(CollectionPoint)
+            .where(CollectionPoint.id == payload.collection_point_id)
+            .with_for_update()
+        ).first()
         if cp is None:
             raise BusinessRuleError(code="INVALID_OFFER", detail="Invalid collection point or offer")
         org = db.get(Organization, cp.organization_id)
@@ -295,6 +314,34 @@ def create_public_pledge(db: Session, payload: PublicPledgeCreate) -> PublicPled
         if item is None or not item.is_active:
             raise BusinessRuleError(code="INVALID_OFFER", detail="Offer item is not active")
 
+        expire_due_pledges(db)
+
+        if cp.max_capacity_units is not None:
+            active_cp_pledged = (
+                db.scalar(
+                    select(
+                        func.coalesce(
+                            func.sum(Pledge.pledged_quantity - Pledge.applied_receipt_quantity),
+                            0,
+                        )
+                    )
+                    .join(PledgeGroup, Pledge.pledge_group_id == PledgeGroup.id)
+                    .where(
+                        PledgeGroup.collection_point_id == cp.id,
+                        Pledge.status.in_(
+                            [PledgeStatus.ACTIVE, PledgeStatus.PARTIALLY_RECEIVED]
+                        ),
+                    )
+                )
+                or 0
+            )
+            remaining_cap = max(0, cp.max_capacity_units - int(active_cp_pledged))
+            if remaining_cap <= 0 or payload.quantity > remaining_cap:
+                raise ConflictError(
+                    code="CAPACITY_EXCEEDED",
+                    detail="Requested pledge exceeds collection point capacity",
+                )
+
         candidate_ids = sorted(
             db.scalars(
                 select(Need.id).where(
@@ -309,7 +356,6 @@ def create_public_pledge(db: Session, payload: PublicPledgeCreate) -> PublicPled
                 )
             ).all()
         )
-        expire_due_pledges(db, need_ids=candidate_ids)
 
         if not candidate_ids:
             raise ConflictError(
@@ -357,6 +403,7 @@ def create_public_pledge(db: Session, payload: PublicPledgeCreate) -> PublicPled
         group = PledgeGroup(
             collection_point_id=cp.id,
             item_id=item.id,
+            donor_user_id=donor_user_id,
             management_token_hash=hash_token(management_token),
             drop_off_ref=drop_off_ref,
             offer_ref=payload.offer_ref,
@@ -504,6 +551,7 @@ def cancel_pledge(
             if remainder > 0 and pledge.need_id in needs_by_id:
                 need = needs_by_id[pledge.need_id]
                 need.pledged_quantity = max(0, need.pledged_quantity - remainder)
+                recompute_reconciliation_hold(db, need)
             pledge.status = PledgeStatus.CANCELLED
             pledge.cancelled_at = now
 
@@ -522,7 +570,12 @@ def cancel_pledge(
     return result
 
 
-def process_receipt(db: Session, payload: ReceiptCreate) -> Receipt:
+def process_receipt(
+    db: Session,
+    payload: ReceiptCreate,
+    *,
+    received_by_id: uuid.UUID | None = None,
+) -> Receipt:
     """Record physical goods receipt, consume optional pledge lines, and create Lot/LotBalance/Movement."""
     now = utc_now()
     with transaction(db):
@@ -671,6 +724,7 @@ def process_receipt(db: Session, payload: ReceiptCreate) -> Receipt:
             received_quantity=payload.received_quantity,
             unassigned_quantity=unassigned,
             condition=payload.condition,
+            received_by_id=received_by_id,
             received_at=now,
             notes=payload.notes,
         )
@@ -724,6 +778,7 @@ def process_receipt(db: Session, payload: ReceiptCreate) -> Receipt:
                 operation_id=op_id,
                 line_number=1,
                 receipt_id=receipt.id,
+                recorded_by_id=received_by_id,
                 reason=f"Receipt {payload.handoff_reference}",
                 occurred_at=now,
             )
@@ -736,6 +791,7 @@ def process_receipt(db: Session, payload: ReceiptCreate) -> Receipt:
             entity_id=receipt.id,
             operation_id=op_id,
             organization_id=location.organization_id,
+            actor_user_id=received_by_id,
         )
     db.refresh(receipt)
     return receipt

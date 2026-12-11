@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from app.models.geography import Region
     from app.models.identity import User
     from app.models.need import Need
+    from app.models.organization import Organization
     from app.models.report import Report
 
 
@@ -66,6 +67,18 @@ class Beneficiary(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         index=True,
         nullable=True,
     )
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=True,
+    )
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
     location_description: Mapped[str | None] = mapped_column(Text, nullable=True)
     vulnerability_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     qr_reference: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
@@ -83,6 +96,12 @@ class Beneficiary(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     region: Mapped["Region | None"] = relationship(
         foreign_keys=[region_id],
+    )
+    organization: Mapped["Organization | None"] = relationship(
+        foreign_keys=[organization_id],
+    )
+    created_by_user: Mapped["User | None"] = relationship(
+        foreign_keys=[created_by_user_id],
     )
     reports: Mapped[list["Report"]] = relationship(
         back_populates="beneficiary",

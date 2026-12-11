@@ -45,6 +45,7 @@ class Skill(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     qualifications: Mapped[list["Qualification"]] = relationship(
         back_populates="skill",
+        passive_deletes="all",
     )
 
 

@@ -59,6 +59,11 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         back_populates="user",
         foreign_keys="DeviceIdentity.user_id",
     )
+    sessions: Mapped[list["UserSession"]] = relationship(
+        back_populates="user",
+        foreign_keys="UserSession.user_id",
+        cascade="all, delete-orphan",
+    )
 
 
 class Role(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -71,6 +76,7 @@ class Role(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     user_assignments: Mapped[list["UserRole"]] = relationship(
         back_populates="role",
+        passive_deletes="all",
     )
 
 
@@ -163,4 +169,34 @@ class EnrollmentInvitation(UUIDPrimaryKeyMixin, Base):
     )
     created_by: Mapped["User | None"] = relationship(
         foreign_keys=[created_by_id],
+    )
+
+
+class UserSession(UUIDPrimaryKeyMixin, Base):
+    """Server-side authenticated session record enabling token revocation and expiry."""
+
+    __tablename__ = "user_sessions"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    token_digest: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        index=True,
+        nullable=False,
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
+    )
+
+    user: Mapped["User"] = relationship(
+        back_populates="sessions",
+        foreign_keys=[user_id],
     )

@@ -20,6 +20,7 @@ def list_audit_events(
     entity_domain: str | None = None,
     entity_id: str | None = None,
     operation_id: uuid.UUID | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[AuditEvent], str | None]:
@@ -32,4 +33,6 @@ def list_audit_events(
         stmt = stmt.where(AuditEvent.entity_id == entity_id)
     if operation_id is not None:
         stmt = stmt.where(AuditEvent.operation_id == operation_id)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, AuditEvent.id, cursor=cursor, limit=limit)

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import BusinessRuleError
 from app.crud.base import create_record, get_or_404, paginate, update_record
+from app.database.base import ensure_aware
 from app.models.device import DeviceCredential, DeviceIdentity
 from app.models.enums import DeviceRole, KeyPurpose
 from app.models.geography import Region
@@ -36,6 +37,7 @@ def list_devices(
     region_id: uuid.UUID | None = None,
     device_role: DeviceRole | None = None,
     is_active: bool | None = None,
+    extra_filter=None,
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[DeviceIdentity], str | None]:
@@ -48,6 +50,8 @@ def list_devices(
         stmt = stmt.where(DeviceIdentity.device_role == device_role)
     if is_active is not None:
         stmt = stmt.where(DeviceIdentity.is_active == is_active)
+    if extra_filter is not None:
+        stmt = stmt.where(extra_filter)
     return paginate(db, stmt, DeviceIdentity.id, cursor=cursor, limit=limit)
 
 
@@ -82,7 +86,7 @@ def create_credential(
         get_or_404(db, Organization, payload.organization_id, "Organization")
     if payload.region_id is not None:
         get_or_404(db, Region, payload.region_id, "Region")
-    if payload.valid_until <= payload.valid_from:
+    if ensure_aware(payload.valid_until) <= ensure_aware(payload.valid_from):
         raise BusinessRuleError(
             code="INVALID_VALIDITY_WINDOW",
             detail="valid_until must be after valid_from",
