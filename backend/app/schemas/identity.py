@@ -1,56 +1,62 @@
-"""Identity Pydantic v2 schemas: User, Role, and UserRole."""
+"""Identity Pydantic v2 schemas: User, Role, UserRole, and EnrollmentInvitation."""
 
 from datetime import datetime
 import uuid
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import EmailStr, Field
 
-from app.schemas.common import ORMReadSchema, PhoneStr, TimestampedReadSchema
+from app.models.enums import MembershipRole
+from app.schemas.common import (
+    ORMReadSchema,
+    PhoneStr,
+    RowVersionInt,
+    StrictInputSchema,
+    TimestampedReadSchema,
+)
 
 
-class UserBase(BaseModel):
-    email: EmailStr | None = None
+class UserCreate(StrictInputSchema):
+    email: EmailStr
     phone: PhoneStr | None = None
     full_name: str = Field(min_length=1, max_length=200)
+    password: str = Field(min_length=8, max_length=128)
 
 
-class UserCreate(UserBase):
-    password: str | None = Field(default=None, min_length=8, max_length=128)
-
-
-class UserUpdate(BaseModel):
-    email: EmailStr | None = None
+class UserUpdate(StrictInputSchema):
+    expected_version: RowVersionInt
     phone: PhoneStr | None = None
     full_name: str | None = Field(default=None, min_length=1, max_length=200)
     is_active: bool | None = None
 
 
-class UserRead(UserBase, TimestampedReadSchema):
+class UserRead(TimestampedReadSchema):
     id: uuid.UUID
+    email: EmailStr
+    phone: PhoneStr | None = None
+    full_name: str
     is_active: bool
     is_verified: bool
     last_login_at: datetime | None = None
+    row_version: RowVersionInt
 
 
-class RoleBase(BaseModel):
+class RoleCreate(StrictInputSchema):
     name: str = Field(min_length=1, max_length=64)
     description: str | None = Field(default=None, max_length=500)
 
 
-class RoleCreate(RoleBase):
-    pass
-
-
-class RoleUpdate(BaseModel):
+class RoleUpdate(StrictInputSchema):
     name: str | None = Field(default=None, min_length=1, max_length=64)
     description: str | None = Field(default=None, max_length=500)
 
 
-class RoleRead(RoleBase, TimestampedReadSchema):
+class RoleRead(TimestampedReadSchema):
     id: uuid.UUID
+    name: str
+    description: str | None = None
 
 
-class UserRoleCreate(BaseModel):
+class UserRoleCreate(StrictInputSchema):
     user_id: uuid.UUID
     role_id: uuid.UUID
     assigned_by_id: uuid.UUID | None = None
@@ -62,3 +68,24 @@ class UserRoleRead(ORMReadSchema):
     assigned_by_id: uuid.UUID | None = None
     assigned_at: datetime
     role: RoleRead | None = None
+
+
+class EnrollmentInvitationCreate(StrictInputSchema):
+    organization_id: uuid.UUID
+    region_id: uuid.UUID | None = None
+    email: EmailStr
+    approved_global_role: str | None = Field(default=None, max_length=64)
+    approved_org_role: MembershipRole
+    expires_at: datetime
+
+
+class EnrollmentInvitationRead(ORMReadSchema):
+    id: uuid.UUID
+    organization_id: uuid.UUID
+    region_id: uuid.UUID | None = None
+    email: EmailStr
+    approved_global_role: str | None = None
+    approved_org_role: MembershipRole
+    expires_at: datetime
+    consumed_at: datetime | None = None
+    created_at: datetime

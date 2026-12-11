@@ -1,243 +1,197 @@
-"""Inventory and resource allocation Pydantic v2 schemas."""
+"""Inventory and allocation Pydantic v2 schemas."""
 
 from datetime import date, datetime
-from decimal import Decimal
 import uuid
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Field, model_validator
 
 from app.models.enums import (
+    AllocationStatus,
     InventoryMovementType,
     ItemCategory,
     ItemCondition,
-    ReservationStatus,
+    LotEligibilityStatus,
     StockLocationType,
-    StockLotStatus,
-    TransferStatus,
 )
 from app.schemas.common import (
-    Latitude,
-    Longitude,
-    NonNegativeQuantity,
+    NonNegativeInt,
     ORMReadSchema,
-    PositiveQuantity,
+    PositiveInt,
+    RowVersionInt,
+    StrictInputSchema,
     TimestampedReadSchema,
 )
 
 
-class ItemBase(BaseModel):
+class ItemCreate(StrictInputSchema):
     sku: str | None = Field(default=None, min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=255)
     category: ItemCategory
-    default_unit_id: uuid.UUID
+    canonical_unit: str = Field(min_length=1, max_length=32)
     description: str | None = Field(default=None, max_length=5000)
     is_perishable: bool = False
     requires_cold_chain: bool = False
-
-
-class ItemCreate(ItemBase):
     is_active: bool = True
 
 
-class ItemUpdate(BaseModel):
+class ItemUpdate(StrictInputSchema):
     sku: str | None = Field(default=None, min_length=1, max_length=64)
     name: str | None = Field(default=None, min_length=1, max_length=255)
     category: ItemCategory | None = None
-    default_unit_id: uuid.UUID | None = None
     description: str | None = Field(default=None, max_length=5000)
     is_perishable: bool | None = None
     requires_cold_chain: bool | None = None
     is_active: bool | None = None
 
 
-class ItemRead(ItemBase, TimestampedReadSchema):
+class ItemRead(TimestampedReadSchema):
     id: uuid.UUID
+    sku: str | None = None
+    name: str
+    category: ItemCategory
+    canonical_unit: str
+    description: str | None = None
+    is_perishable: bool
+    requires_cold_chain: bool
     is_active: bool
 
 
-class StockLocationBase(BaseModel):
+class StockLocationCreate(StrictInputSchema):
     name: str = Field(min_length=1, max_length=255)
     code: str | None = Field(default=None, min_length=1, max_length=64)
     location_type: StockLocationType = StockLocationType.WAREHOUSE
-    organization_id: uuid.UUID | None = None
+    organization_id: uuid.UUID
     region_id: uuid.UUID
     address: str | None = Field(default=None, max_length=2000)
-    latitude: Latitude | None = None
-    longitude: Longitude | None = None
-
-
-class StockLocationCreate(StockLocationBase):
     is_active: bool = True
 
 
-class StockLocationUpdate(BaseModel):
+class StockLocationUpdate(StrictInputSchema):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     location_type: StockLocationType | None = None
     address: str | None = Field(default=None, max_length=2000)
-    latitude: Latitude | None = None
-    longitude: Longitude | None = None
     is_active: bool | None = None
 
 
-class StockLocationRead(StockLocationBase, TimestampedReadSchema):
+class StockLocationRead(TimestampedReadSchema):
     id: uuid.UUID
+    name: str
+    code: str | None = None
+    location_type: StockLocationType
+    organization_id: uuid.UUID
+    region_id: uuid.UUID
+    address: str | None = None
     is_active: bool
 
 
-class StockLotBase(BaseModel):
+class LotCreate(StrictInputSchema):
     item_id: uuid.UUID
-    stock_location_id: uuid.UUID
-    unit_id: uuid.UUID
-    lot_number: str = Field(min_length=1, max_length=100)
+    batch_code: str = Field(min_length=1, max_length=100)
+    source_receipt_id: uuid.UUID | None = None
     expiry_date: date | None = None
     condition: ItemCondition = ItemCondition.GOOD
-    source_receipt_id: uuid.UUID | None = None
+    eligibility_status: LotEligibilityStatus = LotEligibilityStatus.ELIGIBLE
+    received_at: datetime | None = None
     notes: str | None = Field(default=None, max_length=2000)
 
 
-class StockLotCreate(StockLotBase):
-    received_at: datetime | None = None
-    status: StockLotStatus = StockLotStatus.AVAILABLE
-
-
-class StockLotUpdate(BaseModel):
+class LotUpdate(StrictInputSchema):
     expiry_date: date | None = None
     condition: ItemCondition | None = None
-    status: StockLotStatus | None = None
+    eligibility_status: LotEligibilityStatus | None = None
     notes: str | None = Field(default=None, max_length=2000)
 
 
-class StockLotRead(StockLotBase, TimestampedReadSchema):
+class LotRead(TimestampedReadSchema):
     id: uuid.UUID
+    item_id: uuid.UUID
+    batch_code: str
+    source_receipt_id: uuid.UUID | None = None
+    expiry_date: date | None = None
+    condition: ItemCondition
+    eligibility_status: LotEligibilityStatus
     received_at: datetime
-    status: StockLotStatus
+    notes: str | None = None
 
 
-class InventoryMovementCreate(BaseModel):
-    stock_lot_id: uuid.UUID
-    stock_location_id: uuid.UUID
+class LotBalanceRead(ORMReadSchema):
+    id: uuid.UUID
+    lot_id: uuid.UUID
+    location_id: uuid.UUID
+    organization_id: uuid.UUID
+    on_hand: NonNegativeInt
+    reserved: NonNegativeInt
+    row_version: RowVersionInt
+    updated_at: datetime
+
+
+class InventoryMovementCreate(StrictInputSchema):
+    lot_id: uuid.UUID
+    location_id: uuid.UUID
     movement_type: InventoryMovementType
-    quantity_delta: Decimal
-    unit_id: uuid.UUID
-    donation_receipt_id: uuid.UUID | None = None
-    transfer_id: uuid.UUID | None = None
+    quantity: int
+    source_custody: str | None = Field(default=None, max_length=64)
+    destination_custody: str | None = Field(default=None, max_length=64)
+    operation_id: uuid.UUID
+    receipt_id: uuid.UUID | None = None
+    allocation_id: uuid.UUID | None = None
     delivery_id: uuid.UUID | None = None
-    recorded_by_id: uuid.UUID | None = None
-    reason: str | None = Field(default=None, max_length=2000)
+    reason: str = Field(min_length=1, max_length=2000)
     occurred_at: datetime | None = None
 
     @model_validator(mode="after")
-    def validate_non_zero_delta(self) -> "InventoryMovementCreate":
-        if self.quantity_delta == Decimal("0"):
-            raise ValueError("quantity_delta must be non-zero")
+    def validate_non_zero_quantity(self) -> "InventoryMovementCreate":
+        if self.quantity == 0:
+            raise ValueError("quantity must be non-zero")
         return self
 
 
 class InventoryMovementRead(ORMReadSchema):
     id: uuid.UUID
-    stock_lot_id: uuid.UUID
-    stock_location_id: uuid.UUID
+    lot_id: uuid.UUID
+    location_id: uuid.UUID
     movement_type: InventoryMovementType
-    quantity_delta: Decimal
-    unit_id: uuid.UUID
-    donation_receipt_id: uuid.UUID | None = None
-    transfer_id: uuid.UUID | None = None
+    quantity: int
+    source_custody: str | None = None
+    destination_custody: str | None = None
+    operation_id: uuid.UUID
+    receipt_id: uuid.UUID | None = None
+    allocation_id: uuid.UUID | None = None
     delivery_id: uuid.UUID | None = None
     recorded_by_id: uuid.UUID | None = None
-    reason: str | None = None
+    reason: str
     occurred_at: datetime
     created_at: datetime
 
 
-class ReservationBase(BaseModel):
-    stock_lot_id: uuid.UUID
+class AllocationCreate(StrictInputSchema):
+    mission_id: uuid.UUID
     need_id: uuid.UUID
-    mission_id: uuid.UUID | None = None
-    unit_id: uuid.UUID
-    reserved_quantity: PositiveQuantity
-    expires_at: datetime | None = None
-    notes: str | None = Field(default=None, max_length=2000)
+    lot_balance_id: uuid.UUID
+    reserved_quantity: PositiveInt
 
 
-class ReservationCreate(ReservationBase):
-    reserved_by_id: uuid.UUID | None = None
+class AllocationUpdate(StrictInputSchema):
+    expected_version: RowVersionInt
+    dispatched_quantity: NonNegativeInt | None = None
+    confirmed_quantity: NonNegativeInt | None = None
+    returned_quantity: NonNegativeInt | None = None
+    lost_quantity: NonNegativeInt | None = None
+    released_quantity: NonNegativeInt | None = None
+    status: AllocationStatus | None = None
 
 
-class ReservationUpdate(BaseModel):
-    mission_id: uuid.UUID | None = None
-    reserved_quantity: PositiveQuantity | None = None
-    status: ReservationStatus | None = None
-    expires_at: datetime | None = None
-    notes: str | None = Field(default=None, max_length=2000)
-
-
-class ReservationRead(ReservationBase, TimestampedReadSchema):
+class AllocationRead(TimestampedReadSchema):
     id: uuid.UUID
-    status: ReservationStatus
-    reserved_by_id: uuid.UUID | None = None
-
-
-class TransferItemBase(BaseModel):
-    item_id: uuid.UUID
-    source_stock_lot_id: uuid.UUID | None = None
-    destination_stock_lot_id: uuid.UUID | None = None
-    unit_id: uuid.UUID
-    requested_quantity: PositiveQuantity
-    dispatched_quantity: NonNegativeQuantity | None = None
-    received_quantity: NonNegativeQuantity | None = None
-    notes: str | None = Field(default=None, max_length=2000)
-
-
-class TransferItemCreate(TransferItemBase):
-    transfer_id: uuid.UUID | None = None
-
-
-class TransferItemUpdate(BaseModel):
-    source_stock_lot_id: uuid.UUID | None = None
-    destination_stock_lot_id: uuid.UUID | None = None
-    dispatched_quantity: NonNegativeQuantity | None = None
-    received_quantity: NonNegativeQuantity | None = None
-    notes: str | None = Field(default=None, max_length=2000)
-
-
-class TransferItemRead(TransferItemBase, TimestampedReadSchema):
-    id: uuid.UUID
-    transfer_id: uuid.UUID
-
-
-class TransferBase(BaseModel):
-    source_location_id: uuid.UUID
-    destination_location_id: uuid.UUID
-    notes: str | None = Field(default=None, max_length=2000)
-
-    @model_validator(mode="after")
-    def validate_distinct_locations(self) -> "TransferBase":
-        if self.source_location_id == self.destination_location_id:
-            raise ValueError("source_location_id and destination_location_id must be distinct")
-        return self
-
-
-class TransferCreate(TransferBase):
-    requested_by_id: uuid.UUID | None = None
-    requested_at: datetime | None = None
-
-
-class TransferUpdate(BaseModel):
-    status: TransferStatus | None = None
-    dispatched_by_id: uuid.UUID | None = None
-    received_by_id: uuid.UUID | None = None
-    dispatched_at: datetime | None = None
-    received_at: datetime | None = None
-    notes: str | None = Field(default=None, max_length=2000)
-
-
-class TransferRead(TransferBase, TimestampedReadSchema):
-    id: uuid.UUID
-    status: TransferStatus
-    requested_by_id: uuid.UUID | None = None
-    dispatched_by_id: uuid.UUID | None = None
-    received_by_id: uuid.UUID | None = None
-    requested_at: datetime
-    dispatched_at: datetime | None = None
-    received_at: datetime | None = None
-    items: list[TransferItemRead] = Field(default_factory=list)
+    mission_id: uuid.UUID
+    need_id: uuid.UUID
+    lot_balance_id: uuid.UUID
+    reserved_quantity: PositiveInt
+    dispatched_quantity: NonNegativeInt
+    confirmed_quantity: NonNegativeInt
+    returned_quantity: NonNegativeInt
+    lost_quantity: NonNegativeInt
+    released_quantity: NonNegativeInt
+    status: AllocationStatus
+    allocated_by_id: uuid.UUID | None = None
+    row_version: RowVersionInt

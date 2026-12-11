@@ -1,38 +1,37 @@
-"""Identity ORM models: User, Role, and UserRole."""
+"""Identity ORM models: User (Account), Role, UserRole, and EnrollmentInvitation."""
 
 from datetime import datetime
 from typing import TYPE_CHECKING
 import uuid
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Uuid
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, utc_now
+from app.models.enums import MembershipRole, sa_enum
 
 if TYPE_CHECKING:
-    from app.models.beneficiary import Person
-    from app.models.device import Device
-    from app.models.organization import Membership
-    from app.models.volunteer import VolunteerProfile
+    from app.models.device import DeviceIdentity
+    from app.models.organization import Membership, Organization, ScopeGrant
+    from app.models.volunteer import Availability, Qualification
 
 
 class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Registered platform user.
-
-    Role assignments and optional volunteer profiles extend the user via
-    composition rather than ORM inheritance. No private cryptographic keys are
-    stored on this table.
-    """
+    """Registered platform user account (ACCOUNT in the architecture ERD)."""
 
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("row_version >= 1", name="user_row_version_positive"),
+    )
 
-    email: Mapped[str | None] = mapped_column(String(255), unique=True, index=True, nullable=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     phone: Mapped[str | None] = mapped_column(String(32), unique=True, index=True, nullable=True)
     full_name: Mapped[str] = mapped_column(String(200), nullable=False)
-    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    row_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
     role_assignments: Mapped[list["UserRole"]] = relationship(
         back_populates="user",
@@ -43,24 +42,27 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         back_populates="user",
         foreign_keys="Membership.user_id",
     )
-    volunteer_profile: Mapped["VolunteerProfile | None"] = relationship(
+    scope_grants: Mapped[list["ScopeGrant"]] = relationship(
+        back_populates="subject_user",
+        foreign_keys="ScopeGrant.subject_user_id",
+    )
+    qualifications: Mapped[list["Qualification"]] = relationship(
         back_populates="user",
-        foreign_keys="VolunteerProfile.user_id",
+        foreign_keys="Qualification.user_id",
+    )
+    availability: Mapped["Availability | None"] = relationship(
+        back_populates="user",
+        foreign_keys="Availability.user_id",
         uselist=False,
     )
-    person_record: Mapped["Person | None"] = relationship(
+    devices: Mapped[list["DeviceIdentity"]] = relationship(
         back_populates="user",
-        foreign_keys="Person.user_id",
-        uselist=False,
-    )
-    devices: Mapped[list["Device"]] = relationship(
-        back_populates="user",
-        foreign_keys="Device.user_id",
+        foreign_keys="DeviceIdentity.user_id",
     )
 
 
 class Role(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Global platform role definition (e.g., admin, coordinator, responder, donor)."""
+    """Global platform role definition."""
 
     __tablename__ = "roles"
 
@@ -73,7 +75,7 @@ class Role(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class UserRole(Base):
-    """Association entity linking users to global platform roles."""
+    """Association entity linking accounts to global platform roles."""
 
     __tablename__ = "user_roles"
 
@@ -108,4 +110,57 @@ class UserRole(Base):
     )
     assigned_by: Mapped["User | None"] = relationship(
         foreign_keys=[assigned_by_id],
+    )
+
+
+class EnrollmentInvitation(UUIDPrimaryKeyMixin, Base):
+    """Single-use expiring invitation scoped to organization, email, and approved role."""
+
+    __tablename__ = "enrollment_invitations"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=False,
+    )
+    region_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("regions.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=True,
+    )
+    email: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    approved_global_role: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    approved_org_role: Mapped[MembershipRole] = mapped_column(
+        sa_enum(MembershipRole, name="invitation_org_role"),
+        nullable=False,
+    )
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    consumed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
+    )
+
+    organization: Mapped["Organization"] = relationship(
+        foreign_keys=[organization_id],
+    )
+    consumed_by_user: Mapped["User | None"] = relationship(
+        foreign_keys=[consumed_by_user_id],
+    )
+    created_by: Mapped["User | None"] = relationship(
+        foreign_keys=[created_by_id],
     )

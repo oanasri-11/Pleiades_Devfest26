@@ -1,6 +1,6 @@
-"""Domain enumerations shared across ORM models and Pydantic schemas."""
+"""Domain enumerations aligned with the WASL / GAITH architecture specification."""
 
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 from typing import TypeVar
 
 from sqlalchemy import Enum as SAEnum
@@ -41,6 +41,11 @@ class MembershipRole(StrEnum):
     OWNER = "owner"
     ADMIN = "admin"
     COORDINATOR = "coordinator"
+    OPERATOR = "operator"
+    ASSESSOR = "assessor"
+    REPORTER = "reporter"
+    VOLUNTEER = "volunteer"
+    RESPONDER = "responder"
     MEMBER = "member"
     VIEWER = "viewer"
 
@@ -50,6 +55,15 @@ class MembershipStatus(StrEnum):
     ACTIVE = "active"
     SUSPENDED = "suspended"
     REVOKED = "revoked"
+
+
+class ScopeResourceType(StrEnum):
+    INCIDENT = "incident"
+    REGION = "region"
+    ORGANIZATION = "organization"
+    STOCK_LOCATION = "stock_location"
+    MISSION = "mission"
+    REPORT = "report"
 
 
 class IncidentSeverity(StrEnum):
@@ -75,18 +89,20 @@ class ObserverType(StrEnum):
 
 
 class VerificationStatus(StrEnum):
-    UNVERIFIED = "unverified"
-    PENDING_REVIEW = "pending_review"
+    REPORTED = "reported"
     VERIFIED = "verified"
     REJECTED = "rejected"
 
 
-class HouseholdStatus(StrEnum):
-    ACTIVE = "active"
-    DISPLACED = "displaced"
-    RELOCATED = "relocated"
-    INACTIVE = "inactive"
-    MERGED = "merged"
+class SourceConfidence(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class BeneficiaryType(StrEnum):
+    INDIVIDUAL = "individual"
+    HOUSEHOLD = "household"
 
 
 class HouseholdRelationshipRole(StrEnum):
@@ -100,73 +116,47 @@ class HouseholdRelationshipRole(StrEnum):
     OTHER = "other"
 
 
-class IdentityLinkType(StrEnum):
-    DUPLICATE_CANDIDATE = "duplicate_candidate"
-    CONFIRMED_DUPLICATE = "confirmed_duplicate"
-    NOT_DUPLICATE = "not_duplicate"
-    FAMILY_RELATION = "family_relation"
+class ReportSourceType(StrEnum):
+    WASL_SOS = "wasl_sos"
+    FIELD_STAFF = "field_staff"
+    COMMUNITY_REPORTER = "community_reporter"
+    PARTNER_ORG = "partner_org"
 
 
-class IdentityReviewStatus(StrEnum):
-    PENDING_REVIEW = "pending_review"
-    APPROVED_MERGE = "approved_merge"
-    REJECTED = "rejected"
-    DEFERRED = "deferred"
-
-
-class UnitCategory(StrEnum):
-    MASS = "mass"
-    VOLUME = "volume"
-    COUNT = "count"
-    PACK = "pack"
-    MEDICAL = "medical"
-    SHELTER = "shelter"
-    OTHER = "other"
+class NeedSubjectType(StrEnum):
+    INCIDENT = "incident"
+    BENEFICIARY = "beneficiary"
+    AREA = "area"
 
 
 class NeedCategory(StrEnum):
-    FOOD = "food"
-    WATER = "water"
-    MEDICAL = "medical"
-    SHELTER = "shelter"
-    CLOTHING = "clothing"
-    HYGIENE = "hygiene"
-    ENERGY = "energy"
     RESCUE = "rescue"
-    COMMUNICATION = "communication"
-    LOGISTICS = "logistics"
+    MEDICAL = "medical"
+    WATER = "water"
+    BLANKETS_SUPPLIES = "blankets_supplies"
+    FOOD = "food"
+    SHELTER = "shelter"
+    HYGIENE = "hygiene"
     OTHER = "other"
 
 
 class NeedPriority(StrEnum):
-    LOW = "low"
-    MEDIUM = "medium"
-    HIGH = "high"
+    ROUTINE = "routine"
+    URGENT = "urgent"
     CRITICAL = "critical"
 
 
 class NeedVerificationStatus(StrEnum):
     REPORTED = "reported"
-    UNDER_REVIEW = "under_review"
     VERIFIED = "verified"
     REJECTED = "rejected"
 
 
 class NeedFulfillmentStatus(StrEnum):
     OPEN = "open"
-    PARTIALLY_FULFILLED = "partially_fulfilled"
+    PARTIAL = "partial"
     FULFILLED = "fulfilled"
     CANCELLED = "cancelled"
-    CLOSED = "closed"
-
-
-class NeedEventType(StrEnum):
-    CREATED = "created"
-    VERIFICATION_CHANGED = "verification_changed"
-    FULFILLMENT_CHANGED = "fulfillment_changed"
-    PRIORITY_CHANGED = "priority_changed"
-    QUANTITY_UPDATED = "quantity_updated"
-    NOTE_ADDED = "note_added"
 
 
 class CollectionPointStatus(StrEnum):
@@ -175,21 +165,23 @@ class CollectionPointStatus(StrEnum):
     CLOSED = "closed"
 
 
-class CampaignStatus(StrEnum):
-    DRAFT = "draft"
-    ACTIVE = "active"
-    PAUSED = "paused"
-    COMPLETED = "completed"
-    CANCELLED = "cancelled"
-
-
 class PledgeStatus(StrEnum):
-    PENDING = "pending"
-    CONFIRMED = "confirmed"
+    ACTIVE = "active"
     PARTIALLY_RECEIVED = "partially_received"
-    FULFILLED = "fulfilled"
+    RECEIVED = "received"
     CANCELLED = "cancelled"
     EXPIRED = "expired"
+
+
+class ItemCategory(StrEnum):
+    FOOD = "food"
+    WATER = "water"
+    MEDICAL = "medical"
+    SHELTER = "shelter"
+    BLANKETS_SUPPLIES = "blankets_supplies"
+    HYGIENE = "hygiene"
+    EQUIPMENT = "equipment"
+    OTHER = "other"
 
 
 class ItemCondition(StrEnum):
@@ -201,102 +193,62 @@ class ItemCondition(StrEnum):
     EXPIRED = "expired"
 
 
-class ItemCategory(StrEnum):
-    FOOD = "food"
-    WATER = "water"
-    MEDICAL = "medical"
-    SHELTER = "shelter"
-    CLOTHING = "clothing"
-    HYGIENE = "hygiene"
-    ENERGY = "energy"
-    EQUIPMENT = "equipment"
-    COMMUNICATION = "communication"
-    OTHER = "other"
-
-
 class StockLocationType(StrEnum):
     WAREHOUSE = "warehouse"
     HUB = "hub"
-    MOBILE_UNIT = "mobile_unit"
     COLLECTION_POINT = "collection_point"
     CLINIC = "clinic"
     SHELTER_STORE = "shelter_store"
 
 
-class StockLotStatus(StrEnum):
-    AVAILABLE = "available"
-    DEPLETED = "depleted"
+class LotEligibilityStatus(StrEnum):
+    ELIGIBLE = "eligible"
     QUARANTINED = "quarantined"
     EXPIRED = "expired"
-    CLOSED = "closed"
+    DEPLETED = "depleted"
 
 
 class InventoryMovementType(StrEnum):
     RECEIPT = "receipt"
+    RESERVE = "reserve"
+    RELEASE = "release"
     ISSUE = "issue"
-    TRANSFER_OUT = "transfer_out"
-    TRANSFER_IN = "transfer_in"
-    LOSS = "loss"
-    CORRECTION = "correction"
+    CONFIRM_DELIVERY = "confirm_delivery"
     RETURN = "return"
+    LOSS = "loss"
+    ADJUSTMENT = "adjustment"
 
 
-class ReservationStatus(StrEnum):
-    ACTIVE = "active"
-    PARTIALLY_RELEASED = "partially_released"
-    FULFILLED = "fulfilled"
+class AllocationStatus(StrEnum):
+    RESERVED = "reserved"
+    DISPATCHED = "dispatched"
+    PARTIALLY_CONFIRMED = "partially_confirmed"
+    CONFIRMED = "confirmed"
     RELEASED = "released"
-    CANCELLED = "cancelled"
-    EXPIRED = "expired"
-
-
-class TransferStatus(StrEnum):
-    REQUESTED = "requested"
-    APPROVED = "approved"
-    IN_TRANSIT = "in_transit"
-    PARTIALLY_RECEIVED = "partially_received"
-    RECEIVED = "received"
     CANCELLED = "cancelled"
 
 
 class MissionType(StrEnum):
-    DISTRIBUTION = "distribution"
+    COMMODITY = "commodity"
     RESCUE = "rescue"
     MEDICAL = "medical"
     ASSESSMENT = "assessment"
-    EVACUATION = "evacuation"
-    LOGISTICS = "logistics"
-    OTHER = "other"
+    SERVICE = "service"
 
 
 class MissionStatus(StrEnum):
-    PLANNED = "planned"
-    ACTIVE = "active"
+    OPEN = "open"
+    ASSIGNED = "assigned"
     IN_PROGRESS = "in_progress"
-    PAUSED = "paused"
     COMPLETED = "completed"
-    ABORTED = "aborted"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class VolunteerAvailabilityStatus(StrEnum):
     AVAILABLE = "available"
     DEPLOYED = "deployed"
     UNAVAILABLE = "unavailable"
-    ON_LEAVE = "on_leave"
-
-
-class SkillProficiencyLevel(StrEnum):
-    BEGINNER = "beginner"
-    INTERMEDIATE = "intermediate"
-    ADVANCED = "advanced"
-    CERTIFIED = "certified"
-
-
-class SkillVerificationStatus(StrEnum):
-    SELF_REPORTED = "self_reported"
-    PENDING = "pending"
-    VERIFIED = "verified"
-    REJECTED = "rejected"
 
 
 class CredentialVerificationStatus(StrEnum):
@@ -307,46 +259,26 @@ class CredentialVerificationStatus(StrEnum):
     REJECTED = "rejected"
 
 
-class MissionAssignmentStatus(StrEnum):
-    INVITED = "invited"
-    ASSIGNED = "assigned"
+class AssignmentStatus(StrEnum):
+    OFFERED = "offered"
     ACCEPTED = "accepted"
-    ACTIVE = "active"
-    COMPLETED = "completed"
     DECLINED = "declined"
-    CANCELLED = "cancelled"
-
-
-class DeliveryStatus(StrEnum):
-    SCHEDULED = "scheduled"
-    DISPATCHED = "dispatched"
-    DELIVERED = "delivered"
-    PARTIALLY_DELIVERED = "partially_delivered"
-    FAILED = "failed"
-    CANCELLED = "cancelled"
-
-
-class DeliveryVerificationStatus(StrEnum):
-    UNVERIFIED = "unverified"
-    CONFIRMED_BY_TEAM = "confirmed_by_team"
-    CONFIRMED_BY_RECIPIENT = "confirmed_by_recipient"
-    DISPUTED = "disputed"
-
-
-class DeviceType(StrEnum):
-    MOBILE_ANDROID = "mobile_android"
-    MOBILE_IOS = "mobile_ios"
-    GATEWAY = "gateway"
-    RELAY_NODE = "relay_node"
-    FIELD_TERMINAL = "field_terminal"
-    OTHER = "other"
-
-
-class DeviceStatus(StrEnum):
-    ACTIVE = "active"
-    SUSPENDED = "suspended"
     REVOKED = "revoked"
-    RETIRED = "retired"
+    COMPLETED = "completed"
+
+
+class DeliveryReviewStatus(StrEnum):
+    REPORTED = "reported"
+    VERIFIED = "verified"
+    REJECTED = "rejected"
+
+
+class DeviceRole(StrEnum):
+    ORIGIN = "origin"
+    RELAY = "relay"
+    GATEWAY = "gateway"
+    RESCUE = "rescue"
+    GATEWAY_AND_RESCUE = "gateway_and_rescue"
 
 
 class KeyPurpose(StrEnum):
@@ -356,63 +288,61 @@ class KeyPurpose(StrEnum):
 
 class SOSLifecycleStatus(StrEnum):
     OPEN = "open"
-    ACKNOWLEDGED = "acknowledged"
-    DISPATCHED = "dispatched"
+    CLAIMED = "claimed"
+    IN_PROGRESS = "in_progress"
     RESOLVED = "resolved"
-    CLOSED = "closed"
-    CANCELLED = "cancelled"
+    CLOSED_CANCELLED = "closed_cancelled"
 
 
-class MessageEventType(StrEnum):
-    SOS_CREATE = "sos_create"
-    SOS_UPDATE = "sos_update"
-    SOS_ACK = "sos_ack"
-    SOS_TOMBSTONE = "sos_tombstone"
-    RELAY_CONTROL = "relay_control"
+class MessageKind(StrEnum):
+    SOS = "SOS"
+    UPDATE = "UPDATE"
+    CANCEL = "CANCEL"
+    ACK = "ACK"
 
 
-class RelayReceiptState(StrEnum):
-    STORED = "STORED"
-    RELAYED = "RELAYED"
-    GATEWAY_QUEUED = "GATEWAY_QUEUED"
-    PLATFORM_RECEIVED = "PLATFORM_RECEIVED"
-    RESCUE_RECEIVED = "RESCUE_RECEIVED"
-
-
-class TombstoneReasonCode(StrEnum):
-    RESCUED = "rescued"
-    DUPLICATE = "duplicate"
-    FALSE_ALARM = "false_alarm"
-    CANCELLED_BY_ORIGIN = "cancelled_by_origin"
-    EXPIRED = "expired"
-    ADMINISTRATIVE_CLOSE = "administrative_close"
-
-
-class SyncBatchStatus(StrEnum):
-    RECEIVED = "received"
-    PROCESSING = "processing"
-    COMPLETED = "completed"
-    COMPLETED_WITH_ERRORS = "completed_with_errors"
-    FAILED = "failed"
-
-
-class SyncEventProcessingStatus(StrEnum):
+class MessageDisposition(StrEnum):
     ACCEPTED = "accepted"
-    DUPLICATE_IGNORED = "duplicate_ignored"
+    DUPLICATE = "duplicate"
+    PENDING_DEPENDENCY = "pending_dependency"
+    CONFLICT = "conflict"
     REJECTED = "rejected"
-    CONFLICT_FLAGGED = "conflict_flagged"
+    RETRY_LATER = "retry_later"
+
+
+class WireStatusCode(IntEnum):
+    GATEWAY_QUEUED = 1
+    PLATFORM_RECEIVED = 2
+    RESCUE_RECEIVED = 3
+    LOCAL_CLAIMED = 4
+    LOCAL_IN_PROGRESS = 5
+    LOCAL_OUTCOME_REPORTED = 6
+    CLAIMED = 7
+    IN_PROGRESS = 8
+    RESOLVED = 9
+    CLOSED_CANCELLED = 10
+
+
+class OutboxSigningStatus(StrEnum):
+    PENDING = "pending"
+    SIGNED = "signed"
+    EXPIRED = "expired"
 
 
 class ConflictType(StrEnum):
-    REVISION_DIVERGENCE = "revision_divergence"
-    POST_TOMBSTONE_UPDATE = "post_tombstone_update"
-    UNAUTHORIZED_TERMINAL_ATTEMPT = "unauthorized_terminal_attempt"
-    DUPLICATE_REQUEST_KEY = "duplicate_request_key"
-    SIGNATURE_OR_CERT_MISMATCH = "signature_or_cert_mismatch"
+    REVISION_COLLISION = "revision_collision"
+    ISSUER_SEQUENCE_COLLISION = "issuer_sequence_collision"
+    POST_CLOSURE_REVISION = "post_closure_revision"
+    COMPETING_LOCAL_CLAIM = "competing_local_claim"
+    REVOKED_OR_EXPIRED_KEY = "revoked_or_expired_key"
+    UNAUTHORIZED_ACTION = "unauthorized_action"
 
 
 class ConflictResolutionStatus(StrEnum):
     OPEN = "open"
     UNDER_REVIEW = "under_review"
+    RETAINED = "retained"
+    LINKED = "linked"
+    CONFIRMED = "confirmed"
+    REJECTED = "rejected"
     RESOLVED = "resolved"
-    DISMISSED = "dismissed"

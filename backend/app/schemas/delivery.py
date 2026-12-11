@@ -1,70 +1,71 @@
-"""Deliveries Pydantic v2 schemas: Delivery and DeliveryItem."""
+"""Deliveries Pydantic v2 schemas: Delivery and DeliveryLine."""
 
 from datetime import datetime
 import uuid
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from app.models.enums import (
-    DeliveryStatus,
-    DeliveryVerificationStatus,
-    ItemCondition,
+from app.models.enums import DeliveryReviewStatus
+from app.schemas.common import (
+    NonNegativeInt,
+    PositiveInt,
+    RowVersionInt,
+    StrictInputSchema,
+    TimestampedReadSchema,
 )
-from app.schemas.common import PositiveQuantity, TimestampedReadSchema
 
 
-class DeliveryItemBase(BaseModel):
-    item_id: uuid.UUID
-    stock_lot_id: uuid.UUID | None = None
-    unit_id: uuid.UUID
-    quantity: PositiveQuantity
-    condition: ItemCondition = ItemCondition.GOOD
+class DeliveryLineCreate(StrictInputSchema):
+    allocation_id: uuid.UUID
+    reported_quantity: PositiveInt
     notes: str | None = Field(default=None, max_length=2000)
 
 
-class DeliveryItemCreate(DeliveryItemBase):
-    delivery_id: uuid.UUID | None = None
+class DeliveryLineConfirm(StrictInputSchema):
+    allocation_id: uuid.UUID
+    quantity: NonNegativeInt
 
 
-class DeliveryItemUpdate(BaseModel):
-    quantity: PositiveQuantity | None = None
-    condition: ItemCondition | None = None
-    notes: str | None = Field(default=None, max_length=2000)
-
-
-class DeliveryItemRead(DeliveryItemBase, TimestampedReadSchema):
+class DeliveryLineRead(TimestampedReadSchema):
     id: uuid.UUID
     delivery_id: uuid.UUID
+    allocation_id: uuid.UUID
+    reported_quantity: PositiveInt
+    confirmed_quantity: NonNegativeInt | None = None
+    notes: str | None = None
 
 
-class DeliveryBase(BaseModel):
-    mission_id: uuid.UUID | None = None
-    household_id: uuid.UUID | None = None
-    need_id: uuid.UUID | None = None
-    region_id: uuid.UUID | None = None
-    delivered_by_id: uuid.UUID | None = None
-    recipient_person_id: uuid.UUID | None = None
-    notes: str | None = Field(default=None, max_length=5000)
-
-
-class DeliveryCreate(DeliveryBase):
-    status: DeliveryStatus = DeliveryStatus.SCHEDULED
-
-
-class DeliveryUpdate(BaseModel):
-    status: DeliveryStatus | None = None
-    verification_status: DeliveryVerificationStatus | None = None
-    confirmed_by_id: uuid.UUID | None = None
-    confirmed_at: datetime | None = None
+class DeliveryCreate(StrictInputSchema):
+    mission_id: uuid.UUID
+    assignment_id: uuid.UUID | None = None
+    client_observation_id: str = Field(min_length=1, max_length=128)
+    handoff_reference: str = Field(min_length=1, max_length=100)
+    evidence_type: str = Field(min_length=1, max_length=64)
+    evidence_ref: str | None = Field(default=None, max_length=255)
     delivered_at: datetime | None = None
-    notes: str | None = Field(default=None, max_length=5000)
+    lines: list[DeliveryLineCreate] = Field(min_length=1)
 
 
-class DeliveryRead(DeliveryBase, TimestampedReadSchema):
+class DeliveryReview(StrictInputSchema):
+    expected_version: RowVersionInt
+    review_status: DeliveryReviewStatus
+    lines: list[DeliveryLineConfirm] = Field(default_factory=list)
+    reason: str | None = Field(default=None, max_length=2000)
+
+
+class DeliveryRead(TimestampedReadSchema):
     id: uuid.UUID
-    status: DeliveryStatus
-    verification_status: DeliveryVerificationStatus
-    confirmed_by_id: uuid.UUID | None = None
-    confirmed_at: datetime | None = None
+    mission_id: uuid.UUID
+    assignment_id: uuid.UUID | None = None
+    reported_by_id: uuid.UUID | None = None
+    client_observation_id: str
+    handoff_reference: str
+    evidence_type: str
+    evidence_ref: str | None = None
+    review_status: DeliveryReviewStatus
+    reviewed_by_id: uuid.UUID | None = None
+    reviewed_at: datetime | None = None
+    review_reason: str | None = None
     delivered_at: datetime | None = None
-    items: list[DeliveryItemRead] = Field(default_factory=list)
+    row_version: RowVersionInt
+    lines: list[DeliveryLineRead] = Field(default_factory=list)

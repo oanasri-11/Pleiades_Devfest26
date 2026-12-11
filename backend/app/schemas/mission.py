@@ -1,69 +1,79 @@
-"""Mission Pydantic v2 schemas: Mission and MissionNeed."""
+"""Mission and service outcome Pydantic v2 schemas."""
 
 from datetime import datetime
 import uuid
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from app.models.enums import MissionStatus, MissionType
-from app.schemas.common import NonNegativeQuantity, TimestampedReadSchema
+from app.models.enums import MissionStatus, MissionType, VerificationStatus
+from app.schemas.common import RowVersionInt, StrictInputSchema, TimestampedReadSchema
 
 
-class MissionBase(BaseModel):
+class MissionCreate(StrictInputSchema):
+    incident_id: uuid.UUID
+    organization_id: uuid.UUID
+    region_id: uuid.UUID
+    lead_user_id: uuid.UUID | None = None
     title: str = Field(min_length=1, max_length=255)
     code: str | None = Field(default=None, min_length=1, max_length=64)
     mission_type: MissionType
-    organization_id: uuid.UUID | None = None
-    incident_id: uuid.UUID | None = None
-    region_id: uuid.UUID
-    lead_user_id: uuid.UUID | None = None
-    planned_start_at: datetime | None = None
+    emergency_service_scope: str | None = Field(default=None, min_length=1, max_length=120)
+    status: MissionStatus = MissionStatus.OPEN
+    deadline_at: datetime | None = None
     description: str | None = Field(default=None, max_length=10000)
 
 
-class MissionCreate(MissionBase):
-    status: MissionStatus = MissionStatus.PLANNED
-
-
-class MissionUpdate(BaseModel):
+class MissionUpdate(StrictInputSchema):
+    expected_version: RowVersionInt
     title: str | None = Field(default=None, min_length=1, max_length=255)
-    mission_type: MissionType | None = None
     status: MissionStatus | None = None
     lead_user_id: uuid.UUID | None = None
-    planned_start_at: datetime | None = None
+    deadline_at: datetime | None = None
     started_at: datetime | None = None
     completed_at: datetime | None = None
     description: str | None = Field(default=None, max_length=10000)
 
 
-class MissionRead(MissionBase, TimestampedReadSchema):
+class MissionRead(TimestampedReadSchema):
     id: uuid.UUID
+    incident_id: uuid.UUID
+    organization_id: uuid.UUID
+    region_id: uuid.UUID
+    lead_user_id: uuid.UUID | None = None
+    title: str
+    code: str | None = None
+    mission_type: MissionType
+    emergency_service_scope: str | None = None
     status: MissionStatus
+    deadline_at: datetime | None = None
     started_at: datetime | None = None
     completed_at: datetime | None = None
+    description: str | None = None
+    row_version: RowVersionInt
 
 
-class MissionNeedBase(BaseModel):
-    mission_id: uuid.UUID
-    need_id: uuid.UUID
-    unit_id: uuid.UUID | None = None
-    target_quantity: NonNegativeQuantity | None = None
-    allocated_quantity: NonNegativeQuantity | None = None
-    priority_order: int | None = Field(default=None, ge=1)
-    notes: str | None = Field(default=None, max_length=2000)
+class ServiceOutcomeCreate(StrictInputSchema):
+    incident_id: uuid.UUID
+    mission_id: uuid.UUID | None = None
+    sos_request_id: uuid.UUID | None = None
+    evidence_type: str = Field(min_length=1, max_length=64)
+    evidence_ref: str | None = Field(default=None, max_length=255)
+    reason: str | None = Field(default=None, max_length=2000)
 
 
-class MissionNeedCreate(MissionNeedBase):
-    pass
+class ServiceOutcomeReview(StrictInputSchema):
+    review_status: VerificationStatus
+    reason: str | None = Field(default=None, max_length=2000)
 
 
-class MissionNeedUpdate(BaseModel):
-    unit_id: uuid.UUID | None = None
-    target_quantity: NonNegativeQuantity | None = None
-    allocated_quantity: NonNegativeQuantity | None = None
-    priority_order: int | None = Field(default=None, ge=1)
-    notes: str | None = Field(default=None, max_length=2000)
-
-
-class MissionNeedRead(MissionNeedBase, TimestampedReadSchema):
-    pass
+class ServiceOutcomeRead(TimestampedReadSchema):
+    id: uuid.UUID
+    incident_id: uuid.UUID
+    mission_id: uuid.UUID | None = None
+    sos_request_id: uuid.UUID | None = None
+    confirmed_by_id: uuid.UUID | None = None
+    evidence_type: str
+    evidence_ref: str | None = None
+    review_status: VerificationStatus
+    reason: str | None = None
+    confirmed_at: datetime

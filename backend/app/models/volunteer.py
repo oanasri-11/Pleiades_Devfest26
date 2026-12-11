@@ -1,14 +1,17 @@
-"""Volunteer ORM models: VolunteerProfile, Skill, VolunteerSkill, Credential, MissionAssignment."""
+"""Volunteer, qualification, availability, and assignment ORM models."""
 
 from datetime import date, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 import uuid
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
+    Integer,
+    JSON,
     String,
     Text,
     UniqueConstraint,
@@ -18,10 +21,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, utc_now
 from app.models.enums import (
+    AssignmentStatus,
     CredentialVerificationStatus,
-    MissionAssignmentStatus,
-    SkillProficiencyLevel,
-    SkillVerificationStatus,
     VolunteerAvailabilityStatus,
     sa_enum,
 )
@@ -32,10 +33,74 @@ if TYPE_CHECKING:
     from app.models.mission import Mission
 
 
-class VolunteerProfile(TimestampMixin, Base):
-    """One-to-one volunteer extension of a User using a shared primary key."""
+class Skill(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Skill taxonomy catalog used by qualifications and mission eligibility checks."""
 
-    __tablename__ = "volunteer_profiles"
+    __tablename__ = "skills"
+
+    code: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    category: Mapped[str | None] = mapped_column(String(80), index=True, nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    qualifications: Mapped[list["Qualification"]] = relationship(
+        back_populates="skill",
+    )
+
+
+class Qualification(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Verified credential and skill record proving an account's qualification."""
+
+    __tablename__ = "qualifications"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=False,
+    )
+    skill_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("skills.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=False,
+    )
+    credential_title: Mapped[str] = mapped_column(String(200), nullable=False)
+    credential_number: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    issuing_authority: Mapped[str] = mapped_column(String(255), nullable=False)
+    issued_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    valid_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    valid_until: Mapped[date | None] = mapped_column(Date, index=True, nullable=True)
+    verification_status: Mapped[CredentialVerificationStatus] = mapped_column(
+        sa_enum(CredentialVerificationStatus, name="qualification_verification_status"),
+        default=CredentialVerificationStatus.PENDING,
+        index=True,
+        nullable=False,
+    )
+    verified_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    user: Mapped["User"] = relationship(
+        back_populates="qualifications",
+        foreign_keys=[user_id],
+    )
+    skill: Mapped["Skill"] = relationship(
+        back_populates="qualifications",
+        foreign_keys=[skill_id],
+    )
+    verified_by: Mapped["User | None"] = relationship(
+        foreign_keys=[verified_by_id],
+    )
+
+
+class Availability(Base):
+    """One-to-one volunteer availability, approximate working area, and freshness record."""
+
+    __tablename__ = "availabilities"
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
@@ -48,143 +113,45 @@ class VolunteerProfile(TimestampMixin, Base):
         index=True,
         nullable=False,
     )
-    base_region_id: Mapped[uuid.UUID | None] = mapped_column(
+    approx_region_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("regions.id", ondelete="SET NULL"),
         index=True,
         nullable=True,
     )
-    emergency_contact_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    emergency_contact_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    work_area_label: Mapped[str | None] = mapped_column(String(200), nullable=True)
     has_transport: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    access_constraints: Mapped[str | None] = mapped_column(Text, nullable=True)
+    refreshed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        index=True,
+        nullable=False,
+    )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
 
     user: Mapped["User"] = relationship(
-        back_populates="volunteer_profile",
+        back_populates="availability",
         foreign_keys=[user_id],
     )
-    base_region: Mapped["Region | None"] = relationship(
-        foreign_keys=[base_region_id],
-    )
-    skills: Mapped[list["VolunteerSkill"]] = relationship(
-        back_populates="volunteer",
-        cascade="all, delete-orphan",
-    )
-    credentials: Mapped[list["Credential"]] = relationship(
-        back_populates="volunteer",
-    )
-    assignments: Mapped[list["MissionAssignment"]] = relationship(
-        back_populates="volunteer",
+    approx_region: Mapped["Region | None"] = relationship(
+        foreign_keys=[approx_region_id],
     )
 
 
-class Skill(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Catalog of volunteer skills and competencies."""
+class Assignment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Mission staff/volunteer assignment with eligibility evidence and response lifecycle."""
 
-    __tablename__ = "skills"
-
-    code: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
-    name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
-    category: Mapped[str | None] = mapped_column(String(80), index=True, nullable=True)
-    description: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-    volunteer_links: Mapped[list["VolunteerSkill"]] = relationship(
-        back_populates="skill",
-    )
-
-
-class VolunteerSkill(TimestampMixin, Base):
-    """Association entity linking volunteer profiles to skills with verification status."""
-
-    __tablename__ = "volunteer_skills"
-
-    volunteer_user_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("volunteer_profiles.user_id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    skill_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("skills.id", ondelete="RESTRICT"),
-        primary_key=True,
-    )
-    proficiency_level: Mapped[SkillProficiencyLevel] = mapped_column(
-        sa_enum(SkillProficiencyLevel, name="skill_proficiency_level"),
-        default=SkillProficiencyLevel.INTERMEDIATE,
-        nullable=False,
-    )
-    verification_status: Mapped[SkillVerificationStatus] = mapped_column(
-        sa_enum(SkillVerificationStatus, name="skill_verification_status"),
-        default=SkillVerificationStatus.SELF_REPORTED,
-        index=True,
-        nullable=False,
-    )
-    verified_by_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("users.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-    volunteer: Mapped["VolunteerProfile"] = relationship(
-        back_populates="skills",
-        foreign_keys=[volunteer_user_id],
-    )
-    skill: Mapped["Skill"] = relationship(
-        back_populates="volunteer_links",
-        foreign_keys=[skill_id],
-    )
-    verified_by: Mapped["User | None"] = relationship(
-        foreign_keys=[verified_by_id],
-    )
-
-
-class Credential(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Formal license, certification, or credential held by a volunteer."""
-
-    __tablename__ = "credentials"
-
-    volunteer_user_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("volunteer_profiles.user_id", ondelete="RESTRICT"),
-        index=True,
-        nullable=False,
-    )
-    credential_type: Mapped[str] = mapped_column(String(100), nullable=False)
-    title: Mapped[str] = mapped_column(String(200), nullable=False)
-    credential_number: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    issuing_authority: Mapped[str] = mapped_column(String(255), nullable=False)
-    issued_at: Mapped[date | None] = mapped_column(Date, nullable=True)
-    expires_at: Mapped[date | None] = mapped_column(Date, index=True, nullable=True)
-    verification_status: Mapped[CredentialVerificationStatus] = mapped_column(
-        sa_enum(CredentialVerificationStatus, name="credential_verification_status"),
-        default=CredentialVerificationStatus.PENDING,
-        index=True,
-        nullable=False,
-    )
-    verified_by_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("users.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-
-    volunteer: Mapped["VolunteerProfile"] = relationship(
-        back_populates="credentials",
-        foreign_keys=[volunteer_user_id],
-    )
-    verified_by: Mapped["User | None"] = relationship(
-        foreign_keys=[verified_by_id],
-    )
-
-
-class MissionAssignment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Assignment of a qualified volunteer to a mission with lifecycle timestamps."""
-
-    __tablename__ = "mission_assignments"
+    __tablename__ = "assignments"
     __table_args__ = (
-        UniqueConstraint("mission_id", "volunteer_user_id", name="uq_mission_assignment_pair"),
+        UniqueConstraint("mission_id", "user_id", name="uq_assignment_mission_user"),
+        CheckConstraint("row_version >= 1", name="assignment_row_version_positive"),
     )
 
     mission_id: Mapped[uuid.UUID] = mapped_column(
@@ -193,42 +160,41 @@ class MissionAssignment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         index=True,
         nullable=False,
     )
-    volunteer_user_id: Mapped[uuid.UUID] = mapped_column(
+    user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("volunteer_profiles.user_id", ondelete="RESTRICT"),
+        ForeignKey("users.id", ondelete="RESTRICT"),
         index=True,
         nullable=False,
     )
     role_in_mission: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    status: Mapped[MissionAssignmentStatus] = mapped_column(
-        sa_enum(MissionAssignmentStatus, name="mission_assignment_status"),
-        default=MissionAssignmentStatus.ASSIGNED,
+    status: Mapped[AssignmentStatus] = mapped_column(
+        sa_enum(AssignmentStatus, name="assignment_status"),
+        default=AssignmentStatus.OFFERED,
         index=True,
         nullable=False,
     )
-    assigned_by_id: Mapped[uuid.UUID | None] = mapped_column(
+    offered_by_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
-    assigned_at: Mapped[datetime] = mapped_column(
+    offered_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utc_now,
         nullable=False,
     )
-    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    qualification_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    row_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     mission: Mapped["Mission"] = relationship(
         back_populates="assignments",
         foreign_keys=[mission_id],
     )
-    volunteer: Mapped["VolunteerProfile"] = relationship(
-        back_populates="assignments",
-        foreign_keys=[volunteer_user_id],
+    user: Mapped["User"] = relationship(
+        foreign_keys=[user_id],
     )
-    assigned_by: Mapped["User | None"] = relationship(
-        foreign_keys=[assigned_by_id],
+    offered_by: Mapped["User | None"] = relationship(
+        foreign_keys=[offered_by_id],
     )

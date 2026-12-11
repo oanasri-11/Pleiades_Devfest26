@@ -1,4 +1,4 @@
-"""Shared Pydantic v2 base classes, constrained numeric types, and binary encoders."""
+"""Shared Pydantic v2 base classes, constrained integer types, hex/base64url wire types."""
 
 import base64
 from datetime import datetime
@@ -8,33 +8,72 @@ from typing import Annotated, Any
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer
 
 
-def _decode_binary_payload(value: Any) -> bytes:
-    """Accept raw bytes (e.g., from ORM LargeBinary) or strict base64 strings."""
+def _decode_base64url(value: Any) -> bytes:
+    """Accept raw bytes or base64/base64url strings (padded or unpadded)."""
     if isinstance(value, (bytes, bytearray)):
         return bytes(value)
     if isinstance(value, str):
+        padded = value + "=" * (-len(value) % 4)
         try:
-            return base64.b64decode(value.encode("ascii"), validate=True)
+            return base64.urlsafe_b64decode(padded.encode("ascii"))
         except Exception as exc:
-            raise ValueError("Invalid base64-encoded binary payload") from exc
-    raise ValueError("Expected bytes or base64-encoded string")
+            raise ValueError("Invalid base64url-encoded binary payload") from exc
+    raise ValueError("Expected bytes or base64url string")
 
 
-BinaryPayload = Annotated[
+def _encode_base64url_unpadded(value: bytes) -> str:
+    """Encode bytes as unpadded base64url per WASL HTTP contracts."""
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+
+def _decode_hex_bytes(expected_len: int):
+    def _validator(value: Any) -> bytes:
+        if isinstance(value, (bytes, bytearray)):
+            raw = bytes(value)
+        elif isinstance(value, str):
+            try:
+                raw = bytes.fromhex(value)
+            except ValueError as exc:
+                raise ValueError("Invalid hexadecimal byte string") from exc
+        else:
+            raise ValueError("Expected bytes or hexadecimal string")
+        if len(raw) != expected_len:
+            raise ValueError(f"Expected {expected_len} bytes, got {len(raw)}")
+        return raw
+
+    return _validator
+
+
+Base64UrlBytes = Annotated[
     bytes,
-    BeforeValidator(_decode_binary_payload),
-    PlainSerializer(
-        lambda v: base64.b64encode(v).decode("ascii"),
-        return_type=str,
-        when_used="json",
-    ),
+    BeforeValidator(_decode_base64url),
+    PlainSerializer(_encode_base64url_unpadded, return_type=str, when_used="json"),
+]
+
+HexBytes16 = Annotated[
+    bytes,
+    BeforeValidator(_decode_hex_bytes(16)),
+    PlainSerializer(lambda v: v.hex(), return_type=str, when_used="json"),
+]
+
+HexBytes32 = Annotated[
+    bytes,
+    BeforeValidator(_decode_hex_bytes(32)),
+    PlainSerializer(lambda v: v.hex(), return_type=str, when_used="json"),
 ]
 
 Latitude = Annotated[Decimal, Field(ge=Decimal("-90"), le=Decimal("90"))]
 Longitude = Annotated[Decimal, Field(ge=Decimal("-180"), le=Decimal("180"))]
-NonNegativeQuantity = Annotated[Decimal, Field(ge=Decimal("0"))]
-PositiveQuantity = Annotated[Decimal, Field(gt=Decimal("0"))]
+NonNegativeInt = Annotated[int, Field(ge=0)]
+PositiveInt = Annotated[int, Field(gt=0)]
+RowVersionInt = Annotated[int, Field(ge=1)]
 PhoneStr = Annotated[str, Field(min_length=5, max_length=32)]
+
+
+class StrictInputSchema(BaseModel):
+    """Base schema for API/command inputs rejecting unknown fields."""
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class ORMReadSchema(BaseModel):

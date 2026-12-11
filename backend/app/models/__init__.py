@@ -1,88 +1,82 @@
-"""Central export of all GAITH ORM models so Alembic metadata stays complete."""
+"""Central export of all GAITH / WASL ORM models for Alembic metadata registration."""
 
-from app.models.audit import AuditEvent
-from app.models.beneficiary import Household, HouseholdMember, IdentityLink, Person
-from app.models.delivery import Delivery, DeliveryItem
-from app.models.device import CryptographicKey, Device, DeviceCertificate
-from app.models.donation import CollectionPoint, DonationCampaign, DonationReceipt, Pledge
+from app.models.audit import AuditEvent, IdempotencyRecord
+from app.models.beneficiary import Beneficiary
+from app.models.delivery import Delivery, DeliveryLine
+from app.models.device import DeviceCredential, DeviceIdentity
+from app.models.donation import CollectionPoint, Pledge, PledgeGroup, Receipt
 from app.models.geography import Assessment, Incident, Region
-from app.models.identity import Role, User, UserRole
+from app.models.identity import EnrollmentInvitation, Role, User, UserRole
 from app.models.inventory import (
+    Allocation,
     InventoryMovement,
     Item,
-    Reservation,
+    Lot,
+    LotBalance,
     StockLocation,
-    StockLot,
-    Transfer,
-    TransferItem,
 )
-from app.models.mission import Mission, MissionNeed
-from app.models.need import Need, NeedEvent, Unit
+from app.models.mission import Mission, ServiceOutcome
+from app.models.need import Need, NeedRevision
 from app.models.offline import (
     Conflict,
     EventRecipient,
     MessageEvent,
-    RelayReceipt,
+    RescueEvidence,
     SOSRequest,
+    StatusGrant,
+    StatusIntent,
     SyncBatch,
-    SyncEvent,
-    Tombstone,
+    SyncBatchItem,
 )
-from app.models.organization import Membership, Organization
-from app.models.volunteer import (
-    Credential,
-    MissionAssignment,
-    Skill,
-    VolunteerProfile,
-    VolunteerSkill,
-)
+from app.models.organization import Membership, Organization, ScopeGrant
+from app.models.report import Report, ReportIncidentLink
+from app.models.volunteer import Assignment, Availability, Qualification, Skill
 
 __all__ = [
+    "Allocation",
     "Assessment",
+    "Assignment",
     "AuditEvent",
+    "Availability",
+    "Beneficiary",
     "CollectionPoint",
     "Conflict",
-    "Credential",
-    "CryptographicKey",
     "Delivery",
-    "DeliveryItem",
-    "Device",
-    "DeviceCertificate",
-    "DonationCampaign",
-    "DonationReceipt",
+    "DeliveryLine",
+    "DeviceCredential",
+    "DeviceIdentity",
+    "EnrollmentInvitation",
     "EventRecipient",
-    "Household",
-    "HouseholdMember",
-    "IdentityLink",
+    "IdempotencyRecord",
     "Incident",
     "InventoryMovement",
     "Item",
+    "Lot",
+    "LotBalance",
     "Membership",
     "MessageEvent",
     "Mission",
-    "MissionAssignment",
-    "MissionNeed",
     "Need",
-    "NeedEvent",
+    "NeedRevision",
     "Organization",
-    "Person",
     "Pledge",
+    "PledgeGroup",
+    "Qualification",
+    "Receipt",
     "Region",
-    "RelayReceipt",
-    "Reservation",
+    "Report",
+    "ReportIncidentLink",
+    "RescueEvidence",
     "Role",
     "SOSRequest",
+    "ScopeGrant",
+    "ServiceOutcome",
     "Skill",
+    "StatusGrant",
+    "StatusIntent",
     "StockLocation",
-    "StockLot",
     "SyncBatch",
-    "SyncEvent",
-    "Tombstone",
-    "Transfer",
-    "TransferItem",
-    "Unit",
+    "SyncBatchItem",
     "User",
     "UserRole",
-    "VolunteerProfile",
-    "VolunteerSkill",
 ]

@@ -1,131 +1,117 @@
-"""Deliveries ORM models: Delivery and DeliveryItem."""
+"""Deliveries ORM models: Delivery and DeliveryLine."""
 
 from datetime import datetime
-from decimal import Decimal
 from typing import TYPE_CHECKING
 import uuid
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Numeric, Text, Uuid
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
-from app.models.enums import (
-    DeliveryStatus,
-    DeliveryVerificationStatus,
-    ItemCondition,
-    sa_enum,
-)
+from app.models.enums import DeliveryReviewStatus, sa_enum
 
 if TYPE_CHECKING:
-    from app.models.beneficiary import Household, Person
-    from app.models.geography import Region
     from app.models.identity import User
-    from app.models.inventory import Item, StockLot
+    from app.models.inventory import Allocation
     from app.models.mission import Mission
-    from app.models.need import Need, Unit
+    from app.models.volunteer import Assignment
 
 
 class Delivery(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Assistance delivery optionally linked to a mission and/or household.
-
-    Does not require beneficiary photographs or signatures.
-    """
+    """Field delivery submission reviewed and confirmed against dispatched mission custody."""
 
     __tablename__ = "deliveries"
+    __table_args__ = (
+        UniqueConstraint("mission_id", "handoff_reference", name="uq_delivery_mission_handoff"),
+        UniqueConstraint(
+            "reported_by_id",
+            "client_observation_id",
+            name="uq_delivery_actor_observation",
+        ),
+        CheckConstraint("row_version >= 1", name="delivery_row_version_positive"),
+    )
 
-    mission_id: Mapped[uuid.UUID | None] = mapped_column(
+    mission_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("missions.id", ondelete="RESTRICT"),
         index=True,
-        nullable=True,
+        nullable=False,
     )
-    household_id: Mapped[uuid.UUID | None] = mapped_column(
+    assignment_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("households.id", ondelete="RESTRICT"),
+        ForeignKey("assignments.id", ondelete="RESTRICT"),
         index=True,
         nullable=True,
     )
-    need_id: Mapped[uuid.UUID | None] = mapped_column(
+    reported_by_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("needs.id", ondelete="SET NULL"),
+        ForeignKey("users.id", ondelete="SET NULL"),
         index=True,
         nullable=True,
     )
-    region_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("regions.id", ondelete="RESTRICT"),
+    client_observation_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    handoff_reference: Mapped[str] = mapped_column(String(100), nullable=False)
+    evidence_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    evidence_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    review_status: Mapped[DeliveryReviewStatus] = mapped_column(
+        sa_enum(DeliveryReviewStatus, name="delivery_review_status"),
+        default=DeliveryReviewStatus.REPORTED,
         index=True,
-        nullable=True,
+        nullable=False,
     )
-    delivered_by_id: Mapped[uuid.UUID | None] = mapped_column(
+    reviewed_by_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
-    recipient_person_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("persons.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-    status: Mapped[DeliveryStatus] = mapped_column(
-        sa_enum(DeliveryStatus, name="delivery_status"),
-        default=DeliveryStatus.SCHEDULED,
-        index=True,
-        nullable=False,
-    )
-    verification_status: Mapped[DeliveryVerificationStatus] = mapped_column(
-        sa_enum(DeliveryVerificationStatus, name="delivery_verification_status"),
-        default=DeliveryVerificationStatus.UNVERIFIED,
-        index=True,
-        nullable=False,
-    )
-    confirmed_by_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("users.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     delivered_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         index=True,
         nullable=True,
     )
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    row_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
-    mission: Mapped["Mission | None"] = relationship(
+    mission: Mapped["Mission"] = relationship(
         back_populates="deliveries",
         foreign_keys=[mission_id],
     )
-    household: Mapped["Household | None"] = relationship(
-        back_populates="deliveries",
-        foreign_keys=[household_id],
+    assignment: Mapped["Assignment | None"] = relationship(
+        foreign_keys=[assignment_id],
     )
-    need: Mapped["Need | None"] = relationship(
-        foreign_keys=[need_id],
+    reported_by: Mapped["User | None"] = relationship(
+        foreign_keys=[reported_by_id],
     )
-    region: Mapped["Region | None"] = relationship(
-        foreign_keys=[region_id],
+    reviewed_by: Mapped["User | None"] = relationship(
+        foreign_keys=[reviewed_by_id],
     )
-    delivered_by: Mapped["User | None"] = relationship(
-        foreign_keys=[delivered_by_id],
-    )
-    recipient_person: Mapped["Person | None"] = relationship(
-        foreign_keys=[recipient_person_id],
-    )
-    confirmed_by: Mapped["User | None"] = relationship(
-        foreign_keys=[confirmed_by_id],
-    )
-    items: Mapped[list["DeliveryItem"]] = relationship(
+    lines: Mapped[list["DeliveryLine"]] = relationship(
         back_populates="delivery",
     )
 
 
-class DeliveryItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Individual item line included in a delivery."""
+class DeliveryLine(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Per-allocation quantity line within a delivery submission and confirmation."""
 
-    __tablename__ = "delivery_items"
+    __tablename__ = "delivery_lines"
     __table_args__ = (
-        CheckConstraint("quantity > 0", name="delivery_item_quantity_positive"),
+        UniqueConstraint("delivery_id", "allocation_id", name="uq_delivery_line_del_alloc"),
+        CheckConstraint("reported_quantity > 0", name="delivery_line_reported_positive"),
+        CheckConstraint(
+            "confirmed_quantity IS NULL OR confirmed_quantity >= 0",
+            name="delivery_line_confirmed_non_negative",
+        ),
     )
 
     delivery_id: Mapped[uuid.UUID] = mapped_column(
@@ -134,40 +120,21 @@ class DeliveryItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         index=True,
         nullable=False,
     )
-    item_id: Mapped[uuid.UUID] = mapped_column(
+    allocation_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("items.id", ondelete="RESTRICT"),
+        ForeignKey("allocations.id", ondelete="RESTRICT"),
         index=True,
         nullable=False,
     )
-    stock_lot_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("stock_lots.id", ondelete="RESTRICT"),
-        nullable=True,
-    )
-    unit_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("units.id", ondelete="RESTRICT"),
-        nullable=False,
-    )
-    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
-    condition: Mapped[ItemCondition] = mapped_column(
-        sa_enum(ItemCondition, name="delivery_item_condition"),
-        default=ItemCondition.GOOD,
-        nullable=False,
-    )
+    reported_quantity: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    confirmed_quantity: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     delivery: Mapped["Delivery"] = relationship(
-        back_populates="items",
+        back_populates="lines",
         foreign_keys=[delivery_id],
     )
-    item: Mapped["Item"] = relationship(
-        foreign_keys=[item_id],
-    )
-    stock_lot: Mapped["StockLot | None"] = relationship(
-        foreign_keys=[stock_lot_id],
-    )
-    unit: Mapped["Unit"] = relationship(
-        foreign_keys=[unit_id],
+    allocation: Mapped["Allocation"] = relationship(
+        back_populates="delivery_lines",
+        foreign_keys=[allocation_id],
     )

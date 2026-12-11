@@ -1,128 +1,109 @@
-"""Needs and units Pydantic v2 schemas: Unit, Need, and NeedEvent."""
+"""Needs Pydantic v2 schemas: Need and NeedRevision."""
 
 from datetime import datetime
-from decimal import Decimal
-from typing import Any
 import uuid
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Field, model_validator
 
 from app.models.enums import (
     NeedCategory,
-    NeedEventType,
     NeedFulfillmentStatus,
     NeedPriority,
+    NeedSubjectType,
     NeedVerificationStatus,
-    UnitCategory,
 )
-from app.schemas.common import NonNegativeQuantity, ORMReadSchema, TimestampedReadSchema
+from app.schemas.common import (
+    NonNegativeInt,
+    ORMReadSchema,
+    RowVersionInt,
+    StrictInputSchema,
+    TimestampedReadSchema,
+)
 
 
-class UnitBase(BaseModel):
-    code: str = Field(min_length=1, max_length=32)
-    name: str = Field(min_length=1, max_length=100)
-    symbol: str | None = Field(default=None, max_length=16)
-    category: UnitCategory = UnitCategory.COUNT
-
-
-class UnitCreate(UnitBase):
-    is_active: bool = True
-
-
-class UnitUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=100)
-    symbol: str | None = Field(default=None, max_length=16)
-    category: UnitCategory | None = None
-    is_active: bool | None = None
-
-
-class UnitRead(UnitBase, TimestampedReadSchema):
-    id: uuid.UUID
-    is_active: bool
-
-
-class NeedBase(BaseModel):
-    household_id: uuid.UUID | None = None
-    region_id: uuid.UUID | None = None
-    incident_id: uuid.UUID | None = None
+class NeedCreate(StrictInputSchema):
+    incident_id: uuid.UUID
+    region_id: uuid.UUID
+    subject_type: NeedSubjectType
+    subject_beneficiary_id: uuid.UUID | None = None
+    source_report_id: uuid.UUID | None = None
     assessment_id: uuid.UUID | None = None
     item_id: uuid.UUID | None = None
-    unit_id: uuid.UUID | None = None
+    service_scope: str | None = Field(default=None, min_length=1, max_length=120)
     category: NeedCategory
-    title: str = Field(min_length=1, max_length=255)
-    description: str | None = Field(default=None, max_length=10000)
-    priority: NeedPriority = NeedPriority.MEDIUM
-    is_quantity_known: bool = False
-    quantity_needed: NonNegativeQuantity | None = None
-
-
-class NeedCreate(NeedBase):
-    created_by_id: uuid.UUID | None = None
+    priority: NeedPriority = NeedPriority.ROUTINE
+    owner_user_id: uuid.UUID | None = None
+    owner_organization_id: uuid.UUID | None = None
+    required_quantity: NonNegativeInt | None = None
 
     @model_validator(mode="after")
-    def validate_scope_and_quantity(self) -> "NeedCreate":
-        if not any([self.household_id, self.region_id, self.incident_id]):
-            raise ValueError("Need must reference at least one household, region, or incident")
-        if self.is_quantity_known and self.quantity_needed is None:
-            raise ValueError("quantity_needed is required when is_quantity_known is True")
-        if not self.is_quantity_known and self.quantity_needed is not None:
-            raise ValueError("quantity_needed must be None when is_quantity_known is False")
+    def validate_subject_and_target(self) -> "NeedCreate":
+        if (
+            self.subject_type == NeedSubjectType.BENEFICIARY
+            and self.subject_beneficiary_id is None
+        ):
+            raise ValueError(
+                "subject_beneficiary_id is required when subject_type is 'beneficiary'"
+            )
+        if self.item_id is None and self.service_scope is None:
+            raise ValueError("Either item_id or service_scope must be provided")
         return self
 
 
-class NeedUpdate(BaseModel):
-    unit_id: uuid.UUID | None = None
-    category: NeedCategory | None = None
-    title: str | None = Field(default=None, min_length=1, max_length=255)
-    description: str | None = Field(default=None, max_length=10000)
+class NeedUpdate(StrictInputSchema):
+    expected_version: RowVersionInt
     priority: NeedPriority | None = None
     verification_status: NeedVerificationStatus | None = None
     fulfillment_status: NeedFulfillmentStatus | None = None
-    is_quantity_known: bool | None = None
-    quantity_needed: NonNegativeQuantity | None = None
-    quantity_fulfilled: NonNegativeQuantity | None = None
-
-    @model_validator(mode="after")
-    def validate_quantity_update(self) -> "NeedUpdate":
-        if self.is_quantity_known is True and self.quantity_needed is None:
-            raise ValueError("quantity_needed is required when setting is_quantity_known=True")
-        if self.is_quantity_known is False and self.quantity_needed is not None:
-            raise ValueError("quantity_needed must be None when setting is_quantity_known=False")
-        return self
+    required_quantity: NonNegativeInt | None = None
+    reconciliation_hold: bool | None = None
+    override_reason: str | None = Field(default=None, max_length=2000)
 
 
-class NeedRead(NeedBase, TimestampedReadSchema):
+class NeedRead(TimestampedReadSchema):
     id: uuid.UUID
+    incident_id: uuid.UUID
+    region_id: uuid.UUID
+    subject_type: NeedSubjectType
+    subject_beneficiary_id: uuid.UUID | None = None
+    source_report_id: uuid.UUID | None = None
+    assessment_id: uuid.UUID | None = None
+    item_id: uuid.UUID | None = None
+    service_scope: str | None = None
+    category: NeedCategory
+    priority: NeedPriority
+    owner_user_id: uuid.UUID | None = None
+    owner_organization_id: uuid.UUID | None = None
     verification_status: NeedVerificationStatus
     fulfillment_status: NeedFulfillmentStatus
-    quantity_fulfilled: Decimal
+    reconciliation_hold: bool
+    required_quantity: NonNegativeInt | None = None
+    confirmed_quantity: NonNegativeInt
+    allocated_quantity: NonNegativeInt
+    pledged_quantity: NonNegativeInt
     verified_by_id: uuid.UUID | None = None
     verified_at: datetime | None = None
-    created_by_id: uuid.UUID | None = None
+    override_reason: str | None = None
+    row_version: RowVersionInt
 
 
-class NeedEventCreate(BaseModel):
+class NeedRevisionCreate(StrictInputSchema):
     need_id: uuid.UUID
-    event_type: NeedEventType
-    previous_verification_status: NeedVerificationStatus | None = None
-    new_verification_status: NeedVerificationStatus | None = None
-    previous_fulfillment_status: NeedFulfillmentStatus | None = None
-    new_fulfillment_status: NeedFulfillmentStatus | None = None
-    actor_user_id: uuid.UUID | None = None
-    reason: str | None = Field(default=None, max_length=5000)
-    metadata_json: dict[str, Any] | None = None
-    occurred_at: datetime | None = None
+    expected_version: RowVersionInt
+    target_quantity: NonNegativeInt | None = None
+    priority: NeedPriority
+    verification_status: NeedVerificationStatus
+    rationale: str = Field(min_length=1, max_length=5000)
 
 
-class NeedEventRead(ORMReadSchema):
+class NeedRevisionRead(ORMReadSchema):
     id: uuid.UUID
     need_id: uuid.UUID
-    event_type: NeedEventType
-    previous_verification_status: NeedVerificationStatus | None = None
-    new_verification_status: NeedVerificationStatus | None = None
-    previous_fulfillment_status: NeedFulfillmentStatus | None = None
-    new_fulfillment_status: NeedFulfillmentStatus | None = None
+    revision_number: int
+    previous_version: int
+    target_quantity: NonNegativeInt | None = None
+    priority: NeedPriority
+    verification_status: NeedVerificationStatus
+    rationale: str
     actor_user_id: uuid.UUID | None = None
-    reason: str | None = None
-    metadata_json: dict[str, Any] | None = None
-    occurred_at: datetime
+    created_at: datetime

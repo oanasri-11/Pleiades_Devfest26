@@ -1,17 +1,19 @@
-"""Inventory and resource allocation ORM models."""
+"""Inventory and allocation ORM models: Item, StockLocation, Lot, LotBalance, InventoryMovement, Allocation."""
 
 from datetime import date, datetime
-from decimal import Decimal
 from typing import TYPE_CHECKING
 import uuid
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
-    Numeric,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -21,28 +23,27 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, utc_now
 from app.models.enums import (
+    AllocationStatus,
     InventoryMovementType,
     ItemCategory,
     ItemCondition,
-    ReservationStatus,
+    LotEligibilityStatus,
     StockLocationType,
-    StockLotStatus,
-    TransferStatus,
     sa_enum,
 )
 
 if TYPE_CHECKING:
-    from app.models.delivery import Delivery
-    from app.models.donation import DonationReceipt
+    from app.models.delivery import Delivery, DeliveryLine
+    from app.models.donation import Receipt
     from app.models.geography import Region
     from app.models.identity import User
     from app.models.mission import Mission
-    from app.models.need import Need, Unit
+    from app.models.need import Need
     from app.models.organization import Organization
 
 
 class Item(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Standardized catalog item tracked in inventory and deliveries."""
+    """Standardized catalog item measured in integer canonical minimum units."""
 
     __tablename__ = "items"
 
@@ -53,28 +54,24 @@ class Item(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         index=True,
         nullable=False,
     )
-    default_unit_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("units.id", ondelete="RESTRICT"),
-        nullable=False,
-    )
+    canonical_unit: Mapped[str] = mapped_column(String(32), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_perishable: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     requires_cold_chain: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
-    default_unit: Mapped["Unit"] = relationship(
-        foreign_keys=[default_unit_id],
-    )
-    stock_lots: Mapped[list["StockLot"]] = relationship(
+    lots: Mapped[list["Lot"]] = relationship(
         back_populates="item",
     )
 
 
 class StockLocation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Warehouse, hub, mobile unit, or storage facility holding stock lots."""
+    """Warehouse or storage location owned by a verified organization."""
 
     __tablename__ = "stock_locations"
+    __table_args__ = (
+        UniqueConstraint("id", "organization_id", name="uq_stock_location_id_org"),
+    )
 
     name: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
     code: Mapped[str | None] = mapped_column(String(64), unique=True, index=True, nullable=True)
@@ -83,11 +80,11 @@ class StockLocation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         default=StockLocationType.WAREHOUSE,
         nullable=False,
     )
-    organization_id: Mapped[uuid.UUID | None] = mapped_column(
+    organization_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("organizations.id", ondelete="RESTRICT"),
         index=True,
-        nullable=True,
+        nullable=False,
     )
     region_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
@@ -96,32 +93,26 @@ class StockLocation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=False,
     )
     address: Mapped[str | None] = mapped_column(Text, nullable=True)
-    latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
-    longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
-    organization: Mapped["Organization | None"] = relationship(
+    organization: Mapped["Organization"] = relationship(
         foreign_keys=[organization_id],
     )
     region: Mapped["Region"] = relationship(
         foreign_keys=[region_id],
     )
-    stock_lots: Mapped[list["StockLot"]] = relationship(
-        back_populates="stock_location",
+    lot_balances: Mapped[list["LotBalance"]] = relationship(
+        back_populates="location",
+        foreign_keys="LotBalance.location_id",
     )
 
 
-class StockLot(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Specific batch/lot of an item at a stock location, tracking expiry and condition."""
+class Lot(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Physical batch/lot of an item tracking condition, eligibility, and expiry for FEFO."""
 
-    __tablename__ = "stock_lots"
+    __tablename__ = "lots"
     __table_args__ = (
-        UniqueConstraint(
-            "item_id",
-            "stock_location_id",
-            "lot_number",
-            name="uq_stock_lot_item_loc_num",
-        ),
+        Index("ix_lots_item_expiry_eligibility", "item_id", "expiry_date", "eligibility_status"),
     )
 
     item_id: Mapped[uuid.UUID] = mapped_column(
@@ -130,79 +121,127 @@ class StockLot(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         index=True,
         nullable=False,
     )
-    stock_location_id: Mapped[uuid.UUID] = mapped_column(
+    batch_code: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
+    source_receipt_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("stock_locations.id", ondelete="RESTRICT"),
+        ForeignKey("receipts.id", ondelete="SET NULL"),
         index=True,
-        nullable=False,
+        nullable=True,
     )
-    unit_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("units.id", ondelete="RESTRICT"),
-        nullable=False,
-    )
-    lot_number: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
     expiry_date: Mapped[date | None] = mapped_column(Date, index=True, nullable=True)
     condition: Mapped[ItemCondition] = mapped_column(
-        sa_enum(ItemCondition, name="stock_lot_condition"),
+        sa_enum(ItemCondition, name="lot_condition"),
         default=ItemCondition.GOOD,
         nullable=False,
     )
-    source_receipt_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("donation_receipts.id", ondelete="SET NULL"),
-        nullable=True,
+    eligibility_status: Mapped[LotEligibilityStatus] = mapped_column(
+        sa_enum(LotEligibilityStatus, name="lot_eligibility_status"),
+        default=LotEligibilityStatus.ELIGIBLE,
+        index=True,
+        nullable=False,
     )
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utc_now,
         nullable=False,
     )
-    status: Mapped[StockLotStatus] = mapped_column(
-        sa_enum(StockLotStatus, name="stock_lot_status"),
-        default=StockLotStatus.AVAILABLE,
-        index=True,
-        nullable=False,
-    )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     item: Mapped["Item"] = relationship(
-        back_populates="stock_lots",
+        back_populates="lots",
         foreign_keys=[item_id],
     )
-    stock_location: Mapped["StockLocation"] = relationship(
-        back_populates="stock_lots",
-        foreign_keys=[stock_location_id],
-    )
-    unit: Mapped["Unit"] = relationship(
-        foreign_keys=[unit_id],
-    )
-    source_receipt: Mapped["DonationReceipt | None"] = relationship(
+    source_receipt: Mapped["Receipt | None"] = relationship(
         foreign_keys=[source_receipt_id],
     )
-    movements: Mapped[list["InventoryMovement"]] = relationship(
-        back_populates="stock_lot",
+    balances: Mapped[list["LotBalance"]] = relationship(
+        back_populates="lot",
     )
-    reservations: Mapped[list["Reservation"]] = relationship(
-        back_populates="stock_lot",
+    movements: Mapped[list["InventoryMovement"]] = relationship(
+        back_populates="lot",
+    )
+
+
+class LotBalance(UUIDPrimaryKeyMixin, Base):
+    """Authoritative on-hand and reserved integer balances per lot and stock location."""
+
+    __tablename__ = "lot_balances"
+    __table_args__ = (
+        UniqueConstraint("lot_id", "location_id", name="uq_lot_balance_lot_location"),
+        ForeignKeyConstraint(
+            ["location_id", "organization_id"],
+            ["stock_locations.id", "stock_locations.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_lot_balances_location_org",
+        ),
+        CheckConstraint("on_hand >= 0", name="lot_balance_on_hand_non_negative"),
+        CheckConstraint(
+            "reserved >= 0 AND reserved <= on_hand",
+            name="lot_balance_reserved_bounds",
+        ),
+        CheckConstraint("row_version >= 1", name="lot_balance_row_version_positive"),
+    )
+
+    lot_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("lots.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=False,
+    )
+    location_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        index=True,
+        nullable=False,
+    )
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        index=True,
+        nullable=False,
+    )
+    on_hand: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    reserved: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    row_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+    lot: Mapped["Lot"] = relationship(
+        back_populates="balances",
+        foreign_keys=[lot_id],
+    )
+    location: Mapped["StockLocation"] = relationship(
+        back_populates="lot_balances",
+        foreign_keys=[location_id],
+    )
+    allocations: Mapped[list["Allocation"]] = relationship(
+        back_populates="lot_balance",
     )
 
 
 class InventoryMovement(UUIDPrimaryKeyMixin, Base):
-    """Append-only movement ledger recording all physical stock quantity changes."""
+    """Append-only custody ledger recording every stock movement and operation ID."""
 
     __tablename__ = "inventory_movements"
     __table_args__ = (
-        CheckConstraint("quantity_delta != 0", name="inventory_movement_non_zero_delta"),
+        UniqueConstraint(
+            "operation_id",
+            "lot_id",
+            "movement_type",
+            name="uq_inventory_movement_op_lot_type",
+        ),
+        CheckConstraint("quantity != 0", name="inventory_movement_non_zero_qty"),
     )
 
-    stock_lot_id: Mapped[uuid.UUID] = mapped_column(
+    lot_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("stock_lots.id", ondelete="RESTRICT"),
+        ForeignKey("lots.id", ondelete="RESTRICT"),
         index=True,
         nullable=False,
     )
-    stock_location_id: Mapped[uuid.UUID] = mapped_column(
+    location_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("stock_locations.id", ondelete="RESTRICT"),
         index=True,
@@ -213,20 +252,18 @@ class InventoryMovement(UUIDPrimaryKeyMixin, Base):
         index=True,
         nullable=False,
     )
-    quantity_delta: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
-    unit_id: Mapped[uuid.UUID] = mapped_column(
+    quantity: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    source_custody: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    destination_custody: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    operation_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), index=True, nullable=False)
+    receipt_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("units.id", ondelete="RESTRICT"),
-        nullable=False,
-    )
-    donation_receipt_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("donation_receipts.id", ondelete="RESTRICT"),
+        ForeignKey("receipts.id", ondelete="RESTRICT"),
         nullable=True,
     )
-    transfer_id: Mapped[uuid.UUID | None] = mapped_column(
+    allocation_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("transfers.id", ondelete="RESTRICT"),
+        ForeignKey("allocations.id", ondelete="RESTRICT"),
         nullable=True,
     )
     delivery_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -239,7 +276,7 @@ class InventoryMovement(UUIDPrimaryKeyMixin, Base):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
-    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utc_now,
@@ -252,21 +289,18 @@ class InventoryMovement(UUIDPrimaryKeyMixin, Base):
         nullable=False,
     )
 
-    stock_lot: Mapped["StockLot"] = relationship(
+    lot: Mapped["Lot"] = relationship(
         back_populates="movements",
-        foreign_keys=[stock_lot_id],
+        foreign_keys=[lot_id],
     )
-    stock_location: Mapped["StockLocation"] = relationship(
-        foreign_keys=[stock_location_id],
+    location: Mapped["StockLocation"] = relationship(
+        foreign_keys=[location_id],
     )
-    unit: Mapped["Unit"] = relationship(
-        foreign_keys=[unit_id],
+    receipt: Mapped["Receipt | None"] = relationship(
+        foreign_keys=[receipt_id],
     )
-    donation_receipt: Mapped["DonationReceipt | None"] = relationship(
-        foreign_keys=[donation_receipt_id],
-    )
-    transfer: Mapped["Transfer | None"] = relationship(
-        foreign_keys=[transfer_id],
+    allocation: Mapped["Allocation | None"] = relationship(
+        foreign_keys=[allocation_id],
     )
     delivery: Mapped["Delivery | None"] = relationship(
         foreign_keys=[delivery_id],
@@ -276,21 +310,23 @@ class InventoryMovement(UUIDPrimaryKeyMixin, Base):
     )
 
 
-class Reservation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Allocation linking a stock lot to a need (and optionally a mission).
+class Allocation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Commitment linking a Mission, Need, and LotBalance across reserved/dispatched/confirmed states."""
 
-    Preventing over-reservation across concurrent requests requires explicit
-    transactional locking in the service layer (not SQLite CHECK constraints).
-    """
-
-    __tablename__ = "reservations"
+    __tablename__ = "allocations"
     __table_args__ = (
-        CheckConstraint("reserved_quantity > 0", name="reservation_quantity_positive"),
+        CheckConstraint("reserved_quantity > 0", name="allocation_reserved_positive"),
+        CheckConstraint("dispatched_quantity >= 0", name="allocation_dispatched_non_negative"),
+        CheckConstraint("confirmed_quantity >= 0", name="allocation_confirmed_non_negative"),
+        CheckConstraint("returned_quantity >= 0", name="allocation_returned_non_negative"),
+        CheckConstraint("lost_quantity >= 0", name="allocation_lost_non_negative"),
+        CheckConstraint("released_quantity >= 0", name="allocation_released_non_negative"),
+        CheckConstraint("row_version >= 1", name="allocation_row_version_positive"),
     )
 
-    stock_lot_id: Mapped[uuid.UUID] = mapped_column(
+    mission_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("stock_lots.id", ondelete="RESTRICT"),
+        ForeignKey("missions.id", ondelete="RESTRICT"),
         index=True,
         nullable=False,
     )
@@ -300,185 +336,46 @@ class Reservation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         index=True,
         nullable=False,
     )
-    mission_id: Mapped[uuid.UUID | None] = mapped_column(
+    lot_balance_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("missions.id", ondelete="SET NULL"),
-        index=True,
-        nullable=True,
-    )
-    unit_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("units.id", ondelete="RESTRICT"),
-        nullable=False,
-    )
-    reserved_quantity: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
-    status: Mapped[ReservationStatus] = mapped_column(
-        sa_enum(ReservationStatus, name="reservation_status"),
-        default=ReservationStatus.ACTIVE,
+        ForeignKey("lot_balances.id", ondelete="RESTRICT"),
         index=True,
         nullable=False,
     )
-    reserved_by_id: Mapped[uuid.UUID | None] = mapped_column(
+    reserved_quantity: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    dispatched_quantity: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    confirmed_quantity: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    returned_quantity: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    lost_quantity: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    released_quantity: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    status: Mapped[AllocationStatus] = mapped_column(
+        sa_enum(AllocationStatus, name="allocation_status"),
+        default=AllocationStatus.RESERVED,
+        index=True,
+        nullable=False,
+    )
+    allocated_by_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    row_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
-    stock_lot: Mapped["StockLot"] = relationship(
-        back_populates="reservations",
-        foreign_keys=[stock_lot_id],
-    )
-    need: Mapped["Need"] = relationship(
-        back_populates="reservations",
-        foreign_keys=[need_id],
-    )
-    mission: Mapped["Mission | None"] = relationship(
+    mission: Mapped["Mission"] = relationship(
+        back_populates="allocations",
         foreign_keys=[mission_id],
     )
-    unit: Mapped["Unit"] = relationship(
-        foreign_keys=[unit_id],
+    need: Mapped["Need"] = relationship(
+        back_populates="allocations",
+        foreign_keys=[need_id],
     )
-    reserved_by: Mapped["User | None"] = relationship(
-        foreign_keys=[reserved_by_id],
+    lot_balance: Mapped["LotBalance"] = relationship(
+        back_populates="allocations",
+        foreign_keys=[lot_balance_id],
     )
-
-
-class Transfer(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Inter-location stock transfer tracking dispatch and receipt independently."""
-
-    __tablename__ = "transfers"
-    __table_args__ = (
-        CheckConstraint(
-            "source_location_id != destination_location_id",
-            name="transfer_distinct_locations",
-        ),
+    allocated_by: Mapped["User | None"] = relationship(
+        foreign_keys=[allocated_by_id],
     )
-
-    source_location_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("stock_locations.id", ondelete="RESTRICT"),
-        index=True,
-        nullable=False,
-    )
-    destination_location_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("stock_locations.id", ondelete="RESTRICT"),
-        index=True,
-        nullable=False,
-    )
-    status: Mapped[TransferStatus] = mapped_column(
-        sa_enum(TransferStatus, name="transfer_status"),
-        default=TransferStatus.REQUESTED,
-        index=True,
-        nullable=False,
-    )
-    requested_by_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("users.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-    dispatched_by_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("users.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-    received_by_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("users.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-    requested_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=utc_now,
-        nullable=False,
-    )
-    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-    source_location: Mapped["StockLocation"] = relationship(
-        foreign_keys=[source_location_id],
-    )
-    destination_location: Mapped["StockLocation"] = relationship(
-        foreign_keys=[destination_location_id],
-    )
-    requested_by: Mapped["User | None"] = relationship(
-        foreign_keys=[requested_by_id],
-    )
-    dispatched_by: Mapped["User | None"] = relationship(
-        foreign_keys=[dispatched_by_id],
-    )
-    received_by: Mapped["User | None"] = relationship(
-        foreign_keys=[received_by_id],
-    )
-    items: Mapped[list["TransferItem"]] = relationship(
-        back_populates="transfer",
-    )
-
-
-class TransferItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Line item within a transfer separating requested, dispatched, and received quantities."""
-
-    __tablename__ = "transfer_items"
-    __table_args__ = (
-        CheckConstraint("requested_quantity > 0", name="transfer_item_requested_positive"),
-        CheckConstraint(
-            "dispatched_quantity IS NULL OR dispatched_quantity >= 0",
-            name="transfer_item_dispatched_non_negative",
-        ),
-        CheckConstraint(
-            "received_quantity IS NULL OR received_quantity >= 0",
-            name="transfer_item_received_non_negative",
-        ),
-    )
-
-    transfer_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("transfers.id", ondelete="RESTRICT"),
-        index=True,
-        nullable=False,
-    )
-    item_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("items.id", ondelete="RESTRICT"),
-        index=True,
-        nullable=False,
-    )
-    source_stock_lot_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("stock_lots.id", ondelete="RESTRICT"),
-        nullable=True,
-    )
-    destination_stock_lot_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("stock_lots.id", ondelete="RESTRICT"),
-        nullable=True,
-    )
-    unit_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("units.id", ondelete="RESTRICT"),
-        nullable=False,
-    )
-    requested_quantity: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
-    dispatched_quantity: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
-    received_quantity: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-    transfer: Mapped["Transfer"] = relationship(
-        back_populates="items",
-        foreign_keys=[transfer_id],
-    )
-    item: Mapped["Item"] = relationship(
-        foreign_keys=[item_id],
-    )
-    source_stock_lot: Mapped["StockLot | None"] = relationship(
-        foreign_keys=[source_stock_lot_id],
-    )
-    destination_stock_lot: Mapped["StockLot | None"] = relationship(
-        foreign_keys=[destination_stock_lot_id],
-    )
-    unit: Mapped["Unit"] = relationship(
-        foreign_keys=[unit_id],
+    delivery_lines: Mapped[list["DeliveryLine"]] = relationship(
+        back_populates="allocation",
     )
