@@ -1,82 +1,108 @@
-#  Hackathon Git & GitHub Survival Guide
+# GHAITH — Connected Relief
 
-Welcome to the hackathon! To move fast without breaking things (or spending 3 hours resolving merge conflicts at 4:00 AM), everyone on the team must follow these rules.
+GHAITH (غيث) is a humanitarian relief coordination platform designed to connect field teams, relief organizations, volunteers, and donors during emergencies. Its web portal and API support reporting and verifying needs, coordinating stock and missions, and publishing privacy-conscious information for donors. The WASL Android app is designed to let requests move between nearby phones when internet access is unavailable, then sync with the platform when a connection returns.
 
----
+This repository contains the web portal, FastAPI service, and Android app. The architecture and challenge documents describe the wider design; the project overview below focuses on what is present in this codebase.
 
-##  The Golden Rules
+## Project overview
 
-1. **NEVER push directly to `main` (or `master`).** 
-   * `main` is strictly for working, demo-ready code. 
-2. **One Feature = One Branch.** 
-   * Do not build multiple unrelated features on the same branch.
-3. **Pull before you push. Pull before you code.**
-   * Always sync with the latest `main` before starting new work and right before opening a Pull Request (PR).
-4. **Communicate before touching shared files.**
-   * If you need to edit a core file (like `App.jsx`, `index.html`, `package.json`, or global CSS), announce it in the team chat first.
+- **Public portal:** Browse verified shortages, view regional statistics and discovery-map information, and create and track donation pledges.
+- **Relief operations:** Staff workspaces cover field reports and assessments, needs, beneficiaries, inventory, missions, volunteer assignments, deliveries, transfers, and offline SOS review.
+- **Accounts and privacy:** The API provides authenticated sessions and role- and organization-scoped access. Public endpoints expose aggregate information rather than operational records.
+- **Offline field app:** WASL is a native Android application with a BLE GATT relay, locally stored signed/encrypted messages, and request/status screens. The project includes protocol and cryptography tests; testing BLE on physical phones has not yet been completed.
 
----
+The architecture documents also describe an SMS delivery layer, but the current Android transport and test guide focus on BLE. Do not treat SMS delivery as a ready-to-demo feature.
 
-##  Branch Naming Convention
+## Architecture
 
-Keep branch names short, clear, and prefixed with the type of work you are doing:
-
-* `feat/feature-name` — For new features (e.g., `feat/user-auth`, `feat/ai-chatbot`)
-* `fix/bug-name` — For bug fixes (e.g., `fix/login-crash`)
-* `ui/component-name` — For styling and frontend layouts (e.g., `ui/navbar`)
-* `docs/topic` — For README or pitch deck notes (e.g., `docs/readme`)
-
----
-
-## 🔄 The Standard Workflow (Step-by-Step)
-
-### 1. Starting a New Task
-Always branch off the most up-to-date `main` branch:
-```bash
-git checkout main
-git pull origin main
-git checkout -b feat/your-feature-name
+```mermaid
+flowchart LR
+  Person[Affected person] --> App[WASL Android app]
+  App <-->|BLE relay while offline| Relay[Nearby Android phones]
+  App -->|HTTPS when connected| API[FastAPI service]
+  Browser[Public and staff browsers] --> Portal[React web portal]
+  API --> DB[(SQLite for local development<br/>PostgreSQL supported)]
+  Portal -->|/api/v1 through Vite proxy| API
 ```
 
-### 2. Saving Your Work (Committing)
-Commit often with clear, short messages so you have safe checkpoints:
+For detailed system and data-flow diagrams, see [architecture/00-architecture.md](architecture/00-architecture.md). More implementation and verification notes are in [MESH_TESTING.md](MESH_TESTING.md) and [demo-checklist.md](demo-checklist.md).
+
+## Technology
+
+| Component | Main technologies |
+|---|---|
+| Android field app | Kotlin, Jetpack Compose, Android BLE GATT, libsodium via LazySodium |
+| Backend API | Python 3.13, FastAPI, SQLAlchemy, Alembic, SQLite by default; PostgreSQL supported |
+| Web portal | React 19, Vite 8, React Router, Leaflet |
+
+## Requirements
+
+- Git
+- Python 3.13 (the repository pins 3.13.9 in `.python-version`)
+- Node.js 20.19+ or 22.12+, with npm
+- For the Android app: JDK 17, Android SDK (API 36 platform), and either an Android 7.0 / API 24+ phone or an emulator. Android Studio can install the required SDK components.
+
+## Install and run the web portal and API
+
+From a terminal:
+
 ```bash
-git add .
-git commit -m "feat: add login form validation"
+git clone https://github.com/oanasri-11/Pleiades_Devfest26.git
+cd Pleiades_Devfest26
 ```
 
-### 3. Syncing & Pushing Your Code
-Before pushing, pull any recent changes from `main` into your branch to resolve conflicts locally while they are still small:
-```bash
-git fetch origin
-git merge origin/main
-# (If there are conflicts, resolve them in your editor now, then commit)
+Optionally create the backend environment file:
 
-git push origin feat/your-feature-name
+```bash
+cp backend/.env.example backend/.env
 ```
 
-### 4. Merging via Pull Request (PR)
-1. Go to GitHub and open a **Pull Request** from your branch into `main`.
-2. Tag at least **one teammate** in the chat to review/approve it.
-3. Once merged, delete your old branch on GitHub and start fresh for your next task.
+The example config uses SQLite at `backend/gaith.db`; no database server is needed for local development. You can edit `backend/.env` to select another database with `DATABASE_URL`. Keep production secrets out of the repository and configure a strong `AUTH_SECRET_KEY` (at least 32 characters) before using a production environment.
 
----
+Start the application:
 
-## 🛡️ How to Avoid Overlapping Work
+```bash
+./start-all.sh
+```
 
-* **Divide by Files/Folders:** Structure your project so people work in separate files (e.g., `components/Header.js`, `components/Dashboard.js`, `api/routes.js`) rather than everyone editing one massive file.
-* **Claim Your Task:** Before coding, post in the team chat: *"I am working on [Feature X] in `[file/folder]`."*
-* **Keep PRs Small:** Don't hoard code for 8 hours. Merge small, working pieces every 1–2 hours. Smaller PRs = fewer conflicts.
-* **Never Commit Secrets or Junk:** Ensure `.env`, `node_modules/`, `__pycache__/`, and `.DS_Store` are in your `.gitignore` before the first push.
+On first startup, the script creates `.venv`, installs `backend/requirements.txt`, installs web dependencies with `npm ci`, applies database migrations, and seeds demo data if the demo admin account is not already present. These steps initialize a new local database as well as start the services. Open:
 
----
+- Web portal: <http://127.0.0.1:5173>
+- API documentation: <http://127.0.0.1:8000/docs>
 
-##  "Help! I have a merge conflict!"
+Press **Ctrl+C** to stop both services. `API_PORT` and `WEB_PORT` can be set to change their ports. The API binds to all network interfaces for local-device testing; do not expose this development server to an untrusted network.
 
-Don't panic and **do not use `--force` (`git push -f`)**!
-1. Ask the teammate who last edited that file to hop on a quick 2-minute screen share with you.
-2. Open the conflicted file in VS Code and choose whether to keep **Current Change**, **Incoming Change**, or **Both**.
-3. Test that the app still runs without errors.
-4. Run `git add .` and `git commit -m "fix: resolve merge conflict"` and push!
+## Demo accounts
 
+The seed creates synthetic demo data. Every listed account uses the password **`Gaith@Demo2026`**.
 
+| Account | Workspace |
+|---|---|
+| `admin@gaith-demo.org` | Platform administrator |
+| `operator@gaith-demo.org` | Association operator (also has an organization-admin membership) |
+| `coordinator@gaith-demo.org` | Regional coordinator |
+| `reporter@gaith-demo.org` | Field reporter / assessor |
+| `volunteer@gaith-demo.org` | Field volunteer |
+| `viewer@gaith-demo.org` | Read-only viewer |
+| `volunteer1@gaith-demo.org` … `volunteer8@gaith-demo.org` | Additional field volunteers |
+
+The public donor portal does not require an account. See [test.md](test.md) for seeded scopes and example data. The seed script does not reset or refresh an existing demo database.
+
+## Build and run the Android app (optional)
+
+Install JDK 17 and Android SDK platform 36, then set `ANDROID_HOME` to your SDK directory if it is not at the default location (`$HOME/Android/Sdk`). Connect an authorized USB-debugging phone, or create an Android Virtual Device in Android Studio. The mobile launcher looks for an emulator named `WASL_API_34` by default; set `ANDROID_AVD` to use another AVD name.
+
+To start the web/API services and build/install/launch the app:
+
+```bash
+./start-all.sh --mobile
+```
+
+To run the Android unit tests:
+
+```bash
+cd android
+./gradlew testDebugUnitTest
+```
+
+Emulators cannot exercise BLE advertising. Physical BLE testing requires real phones; the steps and current test status are documented in [MESH_TESTING.md](MESH_TESTING.md). For mesh-to-backend testing, configure the backend public keys and URL in `android/local.properties` as described there. Do not use throwaway debug keys for requests that need to be decrypted by the backend.
