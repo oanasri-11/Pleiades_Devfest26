@@ -39,6 +39,8 @@ enum class BleAvail { OK, NO_BLE, NO_PERMISSION, BLUETOOTH_OFF, NO_ADVERTISER }
  * the other side only initiates after a grace period if it never got connected to.
  */
 @SuppressLint("MissingPermission")
+private const val MAX_MTU = 247
+
 class BleMesh(private val ctx: Context, private val cfg: MeshConfig, private val alias: ByteArray, private val host: MeshHost) {
     private val main = Handler(Looper.getMainLooper())
     private val mgr = ctx.getSystemService(BluetoothManager::class.java)
@@ -160,11 +162,14 @@ class BleMesh(private val ctx: Context, private val cfg: MeshConfig, private val
         abstract fun release()
 
         override fun send(frag: ByteArray) { if (closed) return; queue.addLast(frag); pump() }
+        /** Some phones negotiate MTU 517; a fragment must stay within the 512-byte attribute limit. */
+        fun clampMtu(m: Int) = m.coerceIn(23, MAX_MTU)
         fun pump() {
             if (busy || closed) return
             val f = queue.removeFirstOrNull() ?: return
             busy = true
-            if (!write(f)) { busy = false; closeNow("write failed") }
+            val ok = try { write(f) } catch (e: Exception) { false }
+            if (!ok) { busy = false; closeNow("write failed") }
         }
         fun writeDone(ok: Boolean) { busy = false; if (!ok) closeNow("write error") else pump() }
 
@@ -209,7 +214,7 @@ class BleMesh(private val ctx: Context, private val cfg: MeshConfig, private val
             }.let {}
             override fun onMtuChanged(g: BluetoothGatt, m: Int, status: Int) = main.post {
                 if (closed) return@post
-                mtu = if (status == BluetoothGatt.GATT_SUCCESS) m else 23
+                mtu = if (status == BluetoothGatt.GATT_SUCCESS) clampMtu(m) else 23
                 if (!g.discoverServices()) closeNow("discover failed")
             }.let {}
             override fun onServicesDiscovered(g: BluetoothGatt, status: Int) = main.post {
@@ -262,7 +267,7 @@ class BleMesh(private val ctx: Context, private val cfg: MeshConfig, private val
             } else (active as? ServerConn)?.takeIf { it.address == device.address }?.closeNow("peer disconnected")
         } }
 
-        override fun onMtuChanged(device: BluetoothDevice, mtu: Int) { main.post { (active as? ServerConn)?.takeIf { it.address == device.address }?.mtu = mtu } }
+        override fun onMtuChanged(device: BluetoothDevice, mtu: Int) { main.post { (active as? ServerConn)?.takeIf { it.address == device.address }?.let { it.mtu = it.clampMtu(mtu) } } }
 
         override fun onDescriptorWriteRequest(device: BluetoothDevice, requestId: Int, d: BluetoothGattDescriptor, prepared: Boolean, respond: Boolean, offset: Int, value: ByteArray) {
             if (respond) server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value)

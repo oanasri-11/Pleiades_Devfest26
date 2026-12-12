@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { api, getSession, setSession, subscribe, onExpired, page, LIVE } from "../api/client.js";
+import { api, getSession, setSession, subscribe, onExpired, page } from "../api/client.js";
 import { useApp } from "./store.jsx";
 
 // Real session state (when VITE_USE_API=1). When signed in, UI role and permissions are derived
@@ -47,7 +47,7 @@ export function AuthProvider({ children }) {
   const [session, setSess] = useState(getSession());
   const [memberships, setMemberships] = useState([]);
   const [admin, setAdmin] = useState(false);
-  const [ready, setReady] = useState(!LIVE || !getSession());
+  const [ready, setReady] = useState(!getSession());
   const [expired, setExpired] = useState(false);
 
   useEffect(() => subscribe((s) => { setSess(s); if (!s) { setMemberships([]); setAdmin(false); } }), []);
@@ -62,11 +62,11 @@ export function AuthProvider({ children }) {
   }, []);
 
   // Unauthenticated in Live API mode defaults to public portal.
-  useEffect(() => { if (LIVE && !getSession()) setRole("pub"); }, [setRole]);
+  useEffect(() => { if (!getSession()) setRole("pub"); }, [setRole]);
 
   // Restore session after page reload: token lives in sessionStorage, memberships are re-loaded from backend.
   useEffect(() => {
-    if (!LIVE || !getSession()) return;
+    if (!getSession()) return;
     let off = false;
     hydrate(getSession().user).then(({ ms, adm }) => {
       if (!off) {
@@ -131,7 +131,7 @@ export function AuthProvider({ children }) {
 
   const v = useMemo(
     () => ({
-      live: LIVE,
+      live: true,
       session,
       user: session?.user || null,
       memberships,

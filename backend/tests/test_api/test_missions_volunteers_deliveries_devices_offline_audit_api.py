@@ -497,11 +497,11 @@ def test_devices_offline_and_openapi_route_coverage(client: TestClient, db_sessi
         == 200
     )
 
-    # Verify OpenAPI schema exposes expected 113 paths / 162 operations
+    # Verify OpenAPI schema exposes expected 120 paths / 169 operations
     spec = app.openapi()
     op_count = sum(
         len([m for m in methods if m in ("get", "post", "put", "patch", "delete")])
         for methods in spec["paths"].values()
     )
-    assert len(spec["paths"]) == 113
-    assert op_count == 162
+    assert len(spec["paths"]) == 120
+    assert op_count == 169

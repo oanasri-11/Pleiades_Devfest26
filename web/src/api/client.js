@@ -2,7 +2,7 @@
 // Uses Authorization: Bearer <JWT> only (no cookies). Session lives in sessionStorage
 // and domain errors map to {code, retryable, detail}.
 export const BASE = "/api/v1";
-export const LIVE = import.meta.env.VITE_USE_API === "1";
+export const LIVE = true; // the web app always talks to the backend (no fixture mode)
 const KEY = "gaith.session";
 
 export class ApiError extends Error {

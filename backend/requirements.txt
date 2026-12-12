@@ -6,3 +6,5 @@ alembic
 bcrypt
 psycopg[binary]
 email-validator
+pynacl
+python-jose[cryptography]

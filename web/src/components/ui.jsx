@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { parseCell } from "../lib/links.js";
-import logoSvg from "../../public/assets/logo.svg?raw";
+import logoSvg from "../assets/logo.svg?raw";
 
 const cleanLogoSvg = logoSvg.replace(/\srole="img"\s+aria-label="[^"]*"/, ' aria-hidden="true"');
 

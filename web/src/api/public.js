@@ -1,6 +1,4 @@
-// Public (anonymous) donor API. Set VITE_USE_API=1 to call the FastAPI backend through the dev proxy;
-// otherwise synthetic fixtures are used. /public/offers returns IDs without item or collection-point labels,
-// so labels always come from fixtures until a safe public projection exists (gap register).
+// Public (anonymous) donor API served by the FastAPI backend through the dev proxy.
 import { api, LIVE } from "./client.js";
 
 export { LIVE };

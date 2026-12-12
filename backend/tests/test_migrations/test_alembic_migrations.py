@@ -45,7 +45,7 @@ def test_alembic_full_upgrade_schema_parity_and_data_guard(
         # Verify zero schema drift against current SQLAlchemy ORM metadata
         with engine.connect() as conn:
             ver = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            assert ver == "9713fc913dd9"
+            assert ver == "c3d4e5f6a7b8"
 
             mc = MigrationContext.configure(conn)
             diffs = compare_metadata(mc, Base.metadata)

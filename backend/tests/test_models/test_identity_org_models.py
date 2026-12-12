@@ -33,7 +33,7 @@ from tests.factories import make_region, make_user, make_verified_org
 def test_all_51_architecture_and_session_tables_registered(db_engine) -> None:
     inspector = inspect(db_engine)
     tables = set(inspector.get_table_names())
-    assert len(Base.metadata.tables) == 51
+    assert len(Base.metadata.tables) == 56
     assert set(Base.metadata.tables.keys()) == tables
     assert "user_sessions" in tables
 

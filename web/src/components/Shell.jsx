@@ -25,7 +25,7 @@ function NavItem({ id, label, icon }) {
 }
 
 export default function Shell() {
-  const { role, drawer, setDrawer, ctx, setCtx, toast, setRole, setFixtureAuthed, fixtureWorkspaces, tip } = useApp();
+  const { role, drawer, setDrawer, ctx, setCtx, toast, setRole, tip } = useApp();
   const auth = useAuth();
   const loc = useLocation();
   const go = useNavigate();
@@ -33,8 +33,8 @@ export default function Shell() {
   const authPage = AUTH.includes(loc.pathname);
   const items = pub ? [] : nav[role] || [];
   const drawerItems = pub ? PUB_NAV : items;
-  const liveSession = auth.live && !!auth.session;
-  const workspaceList = liveSession ? auth.workspaces : fixtureWorkspaces;
+  const liveSession = !!auth.session;
+  const workspaceList = auth.workspaces;
   const currentWorkspace = workspaceList[+ctx] || workspaceList[0];
 
   useEffect(() => { setDrawer(false); window.scrollTo(0, 0); }, [loc.pathname, setDrawer]);
@@ -63,7 +63,6 @@ export default function Shell() {
       tip("Signed out successfully");
       return;
     }
-    setFixtureAuthed(false);
     setRole("pub");
     setCtx("0");
     go(href("A04"), { state: { mode: "signed_out" } });

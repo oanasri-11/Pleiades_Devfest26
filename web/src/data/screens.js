@@ -50,6 +50,7 @@ const CPS_OPT = [
 export const screens = [
   // ---------- Public / Donor (pub) ----------
   { id: "P01", t: "Verified Shortages", type: "home", role: "pub", rt: "/" },
+  { id: "C14", t: "Discovery Map", type: "discovery", role: "crd", rt: "/discovery" },
   { id: "P02", t: "Pledge Supplies", type: "pledge", role: "pub", rt: "/offers/:ref" },
   { id: "P03", t: "My Pledges", type: "pledgestatus", role: "pub", rt: "/pledges" },
   T("P04", "Regional Statistics", {
@@ -1420,6 +1421,7 @@ export const nav = {
   ],
   aso: [
     ["S01", "Overview", "dashboard"],
+    ["C14", "Discovery Map", "explore"],
     ["S02", "Review Reports", "rule"],
     ["S05", "Needs", "list_alt"],
     ["S08", "Inventory", "inventory_2"],
@@ -1437,6 +1439,7 @@ export const nav = {
   ],
   crd: [
     ["C01", "Operations", "monitoring"],
+    ["C14", "Discovery Map", "explore"],
     ["C02", "Incidents", "emergency"],
     ["C03", "SOS Requests", "sos"],
     ["C05", "Sync Batches", "cloud_sync"],

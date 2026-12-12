@@ -260,7 +260,7 @@ export function DetailPage({ cfg }) {
 
 // ---------- forms ----------
 export function FormPage({ cfg }) {
-  const { done, setDone, advance, setRole, setFixtureAuthed, setCtx, ctx } = useApp();
+  const { done, setDone, advance, setRole, setCtx, ctx } = useApp();
   const auth = useAuth();
   const nav = useNavigate();
   const params = useParams();
@@ -325,25 +325,7 @@ export function FormPage({ cfg }) {
     if (cfg.review && !review) { setReview(true); setFormErr(""); return; }
     if (liveAuthForm) return submitLiveAuth();
     if (df) return submitData();
-    if (auth.live) {
-      setFormErr("This form does not have a live backend endpoint configured.");
-      return;
-    }
-    // Fixture mode sign-in and enrollment transitions
-    if (cfg.id === "A01") {
-      setFixtureAuthed(true);
-      setFormErr("");
-      setRole("aso");
-      setCtx("0");
-      nav(href("A03"));
-      return;
-    }
-    if (cfg.id === "A02") {
-      setFixtureAuthed(true);
-    }
-    setFormErr("");
-    setDone((d) => ({ ...d, [cfg.id]: cfg.submit.ok }));
-    advance(cfg.submit.adv);
+    setFormErr("This form does not have a live backend endpoint configured.");
   };
 
   const submitData = async () => {
@@ -581,10 +563,10 @@ export function DashPage({ cfg }) {
 
 // ---------- workspace picker ----------
 export function ScopesPage() {
-  const { setRole, setCtx, fixtureWorkspaces } = useApp();
+  const { setRole, setCtx } = useApp();
   const auth = useAuth();
-  const live = auth.live && !!auth.session;
-  const rows = live ? auth.workspaces : fixtureWorkspaces;
+  const live = !!auth.session;
+  const rows = auth.workspaces;
   if (live && !auth.ready) return <div className="narrow"><Skeleton /></div>;
   return (
     <div className="narrow">

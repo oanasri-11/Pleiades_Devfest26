@@ -7,12 +7,14 @@ from app.routes import (
     beneficiaries,
     deliveries,
     devices,
+    discovery,
     donations,
     geography,
     identity,
     inventory,
     missions,
     needs,
+    mesh,
     offline,
     organizations,
     public,
@@ -37,4 +39,6 @@ api_router.include_router(volunteers.router)
 api_router.include_router(deliveries.router)
 api_router.include_router(devices.router)
 api_router.include_router(offline.router)
+api_router.include_router(mesh.router)
+api_router.include_router(discovery.router)
 api_router.include_router(audit.router)

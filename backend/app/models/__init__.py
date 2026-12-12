@@ -33,7 +33,15 @@ from app.models.report import Report, ReportIncidentLink
 from app.models.transfer import Transfer, TransferLine
 from app.models.volunteer import Assignment, Availability, Qualification, Skill
 
+from app.models.discovery import DiscoveryMission, DiscoveryObservation, DiscoveryZone  # noqa: E402,F401
+from app.models.mesh import MeshAck, MeshPacket  # noqa: E402,F401
+
 __all__ = [
+    "DiscoveryMission",
+    "DiscoveryObservation",
+    "DiscoveryZone",
+    "MeshAck",
+    "MeshPacket",
     "Allocation",
     "Assessment",
     "Assignment",

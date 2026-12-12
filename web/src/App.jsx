@@ -4,11 +4,10 @@ import { useApp } from "./state/store.jsx";
 import { useAuth } from "./state/auth.jsx";
 import Shell from "./components/Shell.jsx";
 import { Blocked, Btn, Skeleton } from "./components/ui.jsx";
-import { PublicHome, Pledge, PledgeStatus } from "./pages/Public.jsx";
 import { LiveHome, LivePledge, LiveStatus } from "./pages/PublicLive.jsx";
-import { LIVE } from "./api/client.js";
 import { TablePage, DetailPage, FormPage, DashPage, ScopesPage } from "./pages/Generic.jsx";
 import { href } from "./lib/links.js";
+import DiscoveryPage from "./pages/Discovery.jsx";
 
 function SessionOutcomePage() {
   const { state } = useLocation();
@@ -66,17 +65,7 @@ function Screen({ cfg }) {
       />
     );
   }
-  if (!auth.live && role === "pub" && !isPublic && cfg.role !== "all") {
-    return (
-      <Blocked
-        icon="lock"
-        title="Sign in required"
-        body="Please sign in to access this workspace."
-        action={{ to: href("A01"), label: "Sign in" }}
-      />
-    );
-  }
-  if (cfg.role === "adm" && role !== "adm" && (!auth.live || !auth.admin)) {
+  if (cfg.role === "adm" && role !== "adm" && !auth.admin) {
     return (
       <Blocked
         icon="block"
@@ -89,9 +78,10 @@ function Screen({ cfg }) {
 
   return (
     {
-      home: LIVE ? <LiveHome /> : <PublicHome />,
-      pledge: LIVE ? <LivePledge /> : <Pledge />,
-      pledgestatus: LIVE ? <LiveStatus /> : <PledgeStatus />,
+      home: <LiveHome />,
+      pledge: <LivePledge />,
+      pledgestatus: <LiveStatus />,
+      discovery: <DiscoveryPage />,
       scopes: <ScopesPage />,
       dash: <DashPage cfg={cfg} />,
       table: <TablePage cfg={cfg} />,
